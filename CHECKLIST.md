@@ -252,6 +252,25 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
     publish the ARM image with a pinned `channels.scm` and the GIPS service
     preconfigured, so ARM peers share a revision by default. This ties G2.0 to
     roadmap Step 7 (dual-image strategy, below).
+  - **Second target, the Mac desktop (2026-12-07):** the same aarch64 UEFI
+    `qcow2` booted in **UTM** (QEMU front end, Hypervisor.framework) on an
+    Apple Silicon Mac gives a friend a full Guix desktop running
+    [EWM](https://codeberg.org/ezemtsov/ewm) on the VM's virtual GPU. That is
+    EWM's normal DRM/KMS path, as on a physical TTY, so no headless or remote
+    Wayland is needed. Oracle becomes the optional always-on peer (same image,
+    same channel pin, GIPS between them). There is no official aarch64 Guix
+    installer, so the published image *is* the install. Suggested host: M1 or
+    later, 16 GB+ RAM (6-8 GB to the VM), 4+ cores, ~60 GB disk.
+    Unknowns, in order:
+    - [ ] M1. EWM builds for aarch64 (Rust + Smithay; only ever built on
+      x86_64). First check: cross `cargo check` against Guix's aarch64
+      substitutes on an x86 host.
+    - [ ] M2. EWM runs on UTM's virtio-gpu with Mesa software rendering (or
+      UTM's GL-accelerated display).
+    - [ ] M3. The Mac's Command key reaches the guest as Super (`s-*` bindings)
+      with UTM capturing input.
+    - [ ] M4. The aarch64 image boots under UTM's UEFI firmware unchanged, i.e.
+      one image serves both A1.Flex and UTM.
 - [ ] G2.1 Check whether `ollama` is packaged in the pinned Guix at all, and
   whether it (or `llama-cpp`) has aarch64 substitutes
 - [ ] G2.2 Model runtime + one small model serving a prompt on A1.Flex
