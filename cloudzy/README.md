@@ -105,7 +105,7 @@ reboot
 
 Located in `postinstall/` - Run after booting into installed minimal Guix system.
 
-**`customize`** - Interactive VPS customization tool:
+**`customize.scm`** - Interactive VPS customization tool (Guile), installed as `~/guix-customize/customize`:
 
 - Add SSH service (critical for headless VPS)
 - Add common packages (git, vim, emacs, etc.)
@@ -114,10 +114,13 @@ Located in `postinstall/` - Run after booting into installed minimal Guix system
 
 **Usage:**
 ```bash
-# After booting into minimal Guix system
-curl https://raw.githubusercontent.com/YOUR_USERNAME/guix-platform-install/main/cloudzy/postinstall/customize -o ~/customize
-chmod +x ~/customize
-./customize
+# After booting into minimal Guix system: the installer already put it here
+~/guix-customize/customize
+
+# If ~/guix-customize is missing, fetch and verify it with the bootstrap
+wget -qO ~/bootstrap-postinstall.scm https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-postinstall.scm
+guix shell curl go -- guile --no-auto-compile -s ~/bootstrap-postinstall.scm
+~/guix-customize/customize
 ```
 
 See [`../postinstall/CUSTOMIZATION.md`](../postinstall/CUSTOMIZATION.md) for detailed post-boot customization workflows.

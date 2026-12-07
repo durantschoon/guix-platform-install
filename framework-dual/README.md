@@ -217,7 +217,7 @@ If Pop!_OS doesn't appear in GRUB, you can manually add it or use `update-grub` 
 
 - Uses NVMe SSD (typically `/dev/nvme0n1`)
 - Requires UEFI boot (not legacy BIOS)
-- WiFi/Bluetooth firmware needed (add via `postinstall/customize` tool after first boot)
+- WiFi/Bluetooth firmware needed (add via `~/guix-customize/customize`, options 0 and 4, after first boot)
 - **AMD GPU**: needs a channel pin newer than the GPU — see below. The installer
   generates `(kernel-arguments (append '("loglevel=3") %default-kernel-arguments))`
   and no longer adds `nomodeset`/`acpi=off`/`noapic`/`nolapic`

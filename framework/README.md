@@ -127,7 +127,7 @@ export GUIX_REGION="auto"   # Mirror region: auto, asia, europe, americas
 
 - **Storage**: NVMe SSD (typically `/dev/nvme0n1`)
 - **Boot Mode**: UEFI only (not legacy BIOS)
-- **WiFi/Bluetooth**: Requires firmware (add via `postinstall/customize` after first boot)
+- **WiFi/Bluetooth**: Requires firmware (add via `~/guix-customize/customize`, option 4, after first boot)
 - **Display**: High-DPI 2256x1504 screen (may need scaling adjustments)
 - **Power**: Good battery life with TLP or auto-cpufreq
 

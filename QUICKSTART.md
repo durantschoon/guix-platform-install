@@ -350,13 +350,16 @@ All Emacs recipes support importing your existing config from a Git repository! 
 
 ### Option C: Alternative - Download Fresh Copy (if needed)
 
-If you want to update the customize tool to the latest version:
+If you want to update the customize tool to the latest version, run the
+Guile bootstrap. It downloads the menu and its library into `~/guix-customize`
+(layout: `postinstall/LAYOUT.md`) and verifies every file against
+`SOURCE_MANIFEST.txt`. It needs `curl` and `go`, hence the `guix shell`:
 
 ```bash
-# Download fresh copy (requires network)
-curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/cloudzy/postinstall/customize -o ~/customize-latest
-chmod +x ~/customize-latest
-./customize-latest
+# Download and run the bootstrap (requires network)
+wget -qO ~/bootstrap-postinstall.scm https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-postinstall.scm
+guix shell curl go -- guile --no-auto-compile -s ~/bootstrap-postinstall.scm
+~/guix-customize/customize
 ```
 
 Or use USB transfer if no network is available (same method as before).
