@@ -286,6 +286,18 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
       with UTM capturing input.
     - [ ] M4. The aarch64 image boots under UTM's UEFI firmware unchanged, i.e.
       one image serves both A1.Flex and UTM.
+      *2026-12-07, first image built and boot-tested in QEMU:*
+      `oracle/image/oracle-image-aarch64.scm` (inherits the x86 definition;
+      overrides console, initrd modules, GRUB-EFI, ESP) built with
+      `guix system image -t qcow2-gpt --image-size=50G` on
+      `guix-arm-builder` in 21m39s, exit 0, no baked key. Booted with
+      `qemu-system-aarch64 -M virt -cpu max` (TCG, no KVM), `ovmf_aarch64.bin`,
+      and the disk on **virtio-scsi** as OCI attaches it. GRUB 2.14 menu,
+      linux-libre 7.1.5, root `Guix_image` clean, `guix-oracle login:` on
+      ttyAMA0 **36s after start**. The metadata key service retried and found
+      no key, which is the correct no-metadata path off OCI. Still to do:
+      the same image in UTM on the Mac, and launched on OCI A1.Flex (NATIVE
+      launch mode).
 - [ ] G2.1 Check whether `ollama` is packaged in the pinned Guix at all, and
   whether it (or `llama-cpp`) has aarch64 substitutes
 - [ ] G2.2 Model runtime + one small model serving a prompt on A1.Flex

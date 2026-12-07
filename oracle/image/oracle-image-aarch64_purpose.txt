@@ -1,0 +1,44 @@
+oracle-image-aarch64.scm -- purpose of each part
+=================================================
+
+Goal: one aarch64 image that boots on OCI Always Free VM.Standard.A1.Flex
+(4 OCPU / 24 GB) and in UTM on an Apple Silicon Mac. CHECKLIST.md G2.0,
+unknown M4. Written 2026-12-07.
+
+Inheritance from oracle-image.scm
+  The file loads the x86 definition and inherits from it, so users, sudoers,
+  sshd, %metadata-ssh-key-service, %swapfile-service, host name, timezone
+  and locale are the same object, not a copy. A fix to any of those lands
+  in both images. Do not copy the x86 file and edit it: that is how the two
+  would drift.
+
+kernel-arguments
+  Replaced, not appended to. The x86 list names console=ttyS0, which does
+  not exist on aarch64. ttyAMA0 is the PL011 UART of QEMU's virt machine
+  (UTM) and of OCI A1 instances.
+
+initrd-modules
+  sd_mod and sr_mod added, as Guix's own vm-image-efi.tmpl does "On AArch64".
+  virtio_scsi is already in %base-initrd-modules, but without sd_mod a
+  virtio-scsi disk has no block device and root is never found.
+
+bootloader
+  grub-efi-bootloader with target /boot/efi. A1 shapes and UTM's aarch64
+  VMs boot UEFI only, so BIOS GRUB (the x86 image) is not an option. It must
+  pair with the qcow2-gpt image type and OCI launch mode NATIVE.
+  Deliberately omitted: GRUB serial_0 terminal settings. Under UEFI the
+  firmware console already reaches the serial line, and GRUB's own serial
+  driver on arm64-efi is one more thing that can fail before any console.
+
+file-systems
+  Root keeps the "Guix_image" label for the reason given in
+  oracle-image.scm. The ESP ("GNU-ESP", from gnu/system/image.scm
+  esp-partition/grub) is added so `guix system reconfigure` can reinstall
+  GRUB. The x86 image has no ESP entry because BIOS GRUB writes to the
+  disk, not to a file system.
+
+Not changed, and why
+  kernel: linux-libre. Virtio needs no firmware on aarch64 either.
+  swap file: harmless on 24 GB and still useful for big builds.
+  The image ships no desktop. EWM for the Mac target (M2) goes on top via
+  guix home or a reconfigure, not into this server image.
