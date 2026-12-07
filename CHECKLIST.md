@@ -1053,6 +1053,22 @@ the Tier 2 conversions → Tier 3 as each file is next touched.
 **Impact:** ⭐⭐ Medium — nothing is broken today; the cost is that the stated
 policy and the tree disagree, so each new script re-litigates the question.
 
+**🔴 Before v1.0: retire the bootstrap forwarder (decided 2026-12-07).**
+`lib/bootstrap-installer.sh` is being kept as a small bash forwarder that
+downloads and runs the Guile `lib/bootstrap-installer.scm`, so the documented
+`curl ... | bash` URL keeps working while the logic moves to Guile. That is a
+transition step, chosen while there is a single user. Before tagging v1.0, and
+ideally before the next users start installing from the docs:
+
+- [ ] Change every documented install command (README, QUICKSTART,
+  `docs/GUIDE_*`, platform READMEs) to fetch and run
+  `lib/bootstrap-installer.scm` directly.
+- [ ] Delete the forwarder and its `update-manifest.sh` and
+  `validate-before-deploy.sh` entries; update `lib/clean-install.scm`'s
+  removal list and "Next steps" text.
+- [ ] Say in the release notes that the old `.sh` URL is gone on `main`;
+  older tags keep their own copy.
+
 ---
 
 ### 🔴 Next Up — Roadmap to "New Laptop → Prompts → Full Guix" (2026-08-04)
