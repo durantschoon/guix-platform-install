@@ -320,4 +320,4 @@ cd framework-dual/postinstall
   - `framework/postinstall/customize` - Laptop single-boot
   - `framework-dual/postinstall/customize` - Laptop dual-boot
 - Main customization guide: `CUSTOMIZATION.md`
-- Repository structure: `../STRUCTURE.md`
+- Repository structure: [`../docs/STRUCTURE.md`](../docs/STRUCTURE.md)

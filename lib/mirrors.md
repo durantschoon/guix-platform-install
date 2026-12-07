@@ -239,4 +239,4 @@ guix-daemon --substitute-urls="http://127.0.0.1:8080 https://ci.guix.gnu.org"
 - [Nonguix Channel](https://gitlab.com/nonguix/nonguix)
 - [SJTU Mirror Help](https://mirror.sjtu.edu.cn/)
 - [TUNA Mirror Help](https://mirrors.tuna.tsinghua.edu.cn/)
-- [GIPS Documentation](file:///Users/durant/Repos/ds/guix-platform-install/gips/README.md)
+- [GIPS Documentation](../gips/README.md)

@@ -5,6 +5,25 @@ should be able to resume from this file without relying on chat history.
 
 ## Last update
 
+- 2026-10-05 (live audit of both Oracle VMs; see `HANDOFF.md` §§2–3):
+  - Both Always Free micros (`guix-oracle-minius-02` hub, `guix-oracle-z5-02`
+    consumer) are running `gipsd 2026.09.21 (commit unknown)`, `ipfs daemon`,
+    and GNUnet **0.27.0** (25 services). `/status` answers on `127.0.0.1:8080`.
+  - **G1.1b / G1.2 / G1.3 reopened:** hub `gns_command` points to a no-op
+    logging wrapper (`gnunet-namestore-wrapper.sh`), consumer has
+    `[trust] allow_unsigned = true` with a 0-byte `dummy.pub`, and the two
+    GNUnet 0.27.0 peers have no live peer connection (UDP KX reaches the hub
+    without completing; IPv6 transport assertions). Stage 19's G1.2 "pass" used
+    a hand-fed fixed-output derivation rather than real GNS discovery; Stage 21
+    (G1.4 pilot) is BLOCKED on G1.1b.
+  - The deployed `gipsd` reports `commit unknown` (built from a copied tree
+    without `.git`); rebuild from a git clone or with
+    `GIPS_COMMIT`/`GIPS_COMMIT_EPOCH` before any publishable benchmark run.
+  - **Local artifact loss (2026-09-30 reboot):** gitignored `.oracle-validation/`
+    (OV-3..OV-6 evidence runs, timing ledger) and `.env` from the prior
+    checkout were lost. Claims about OV-3..OV-6 stand on this committed
+    checkpoint only.
+
 - 2026-09-21 (gipsd built and installed on both guests): build attempt 2 on
   `minius-02` finished `EXIT 0` in 30m34s (197 crates, `CARGO_BUILD_JOBS=1`,
   `CC=gcc HOST_CC=gcc`, no OOM; ~50 min across both attempts). So a 1 GiB
@@ -154,26 +173,24 @@ should be able to resume from this file without relying on chat history.
 
 ## Live resources
 
-Inventory was read from OCI at the time above.
+Current Always Free micro inventory (verified 2026-10-05; see `HANDOFF.md` §1
+for connection details):
 
-- `guix-metadata-diagnostic-session-20260825`
-  - OCID: `ocid1.instance.oc1.iad.anuwcljth2vmswacutivrrz2zekevq5zyrjg2ydq6ywd2v4fbcspeinakppq`
+- `guix-oracle-minius-02`
   - Shape: `VM.Standard.E2.1.Micro`
-  - State: `TERMINATED` (termination work request `SUCCEEDED`, 100%, at 09:35
-    EDT)
-  - Ownership: created for this metadata diagnostic; termination requested with
-    boot-volume preservation disabled after evidence collection.
-- `oracle-linux-e2-micro-20260822`
-  - OCID: `ocid1.instance.oc1.iad.anuwcljth2vmswacrabzv72oinsxfebo7ryzftn2vspbkpvkrz6g2k6yeqna`
+  - State: `RUNNING` (hub for GIPS benchmark; guix `df2d121` + nonguix)
+  - Ownership: standing authorization to use for this repo; confirm before
+    terminate, boot-volume delete, or OCI networking changes.
+- `guix-oracle-z5-02`
   - Shape: `VM.Standard.E2.1.Micro`
-  - State: `RUNNING`
-  - Ownership: pre-existing and unrelated.  Do not stop, modify, or terminate.
-- OV-3 handed-off fixture `20260826T104020Z-34fa-6776a`
-  - OCID: `ocid1.instance.oc1.iad.anuwcljth2vmswaccugdhkwcxdtnay2j3ryx4zdru5ih5vus3bw4kqwmzzhq`
-  - State: `TERMINATED` after explicit user authorization on 2026-08-26;
-    boot-volume preservation was disabled, so it is not recoverable as a VM.
-  - Ownership: the handoff/refusal proof remains in local evidence. Its cloud
-    resource no longer consumes instance quota.
+  - State: `RUNNING` (consumer for GIPS benchmark; guix `9f08b3d`, no nonguix)
+  - Ownership: same standing authorization as above.
+
+Historical resources from OV-2/OV-3 (all terminated / no longer present in OCI):
+
+- `guix-metadata-diagnostic-session-20260825` (`TERMINATED`, 2026-08-25)
+- `oracle-linux-e2-micro-20260822` (no longer exists in OCI as of 2026-09-20)
+- OV-3 handed-off fixture `20260826T104020Z-34fa-6776a` (`TERMINATED`, 2026-08-26)
 
 Never select a cleanup target by display name.  Re-read its OCID and lifecycle
 state before terminating it.
@@ -233,26 +250,21 @@ authorize unattended mutation or destruction.
 
 ## Exact next action
 
-OV-4 and OV-5 are complete. OV-5's durable JSONL journal, reconnect/replay,
-periodic lifecycle/console evidence, and permanent-loss live gate all passed;
-the latest loss run is `20260826T235720Z-b317-de56f`. OV-6 is active. Stage 05
-froze the bounded one-shot request/status/result contract and execution limits.
-Stage 06 reviewed and safely reaps expired `IN_TEST` records through the
-existing exact-instance ownership gate. The next implementation unit is
-Stage 07 packaged the bounded one-shot controller, rehearsed restart from
-checkpoint, and prepared the live release-acceptance checklist. OV-6 then
-passed its human-authorized live run: a declared computation ran from a hashed
-snapshot, produced versioned result/evidence, and the exact disposable
-instance reached `TERMINATED`. Retained-instance task joining and an MCP facade
-are explicitly deferred to post-release stages 08-09.
+1. **Confirm single-session VM ownership** before touching `guix-oracle-minius-02`
+   or `guix-oracle-z5-02` (`HANDOFF.md` §4).
+2. **Run the clean two-peer GNUnet 0.27.0 experiment (`HANDOFF.md` §3):**
+   apply `hostlist OPTIONS=""`, `hostlist SERVERS=""`, `nat DISABLEV6=YES`,
+   `communicator-tcp/udp DISABLE_V6=YES`, fresh `peerstore`, and bidirectional
+   HELLO import on the consumer (matching the hub), then check `gnunet-core`
+   on both. If two peers on one `/24` still cannot connect, revisit the "real
+   GNS" decision with the user.
+3. Once G1.1b is resolved, re-verify G1.2 and G1.3 with real GNS discovery and
+   trust enabled before re-running G1.4 (Stage 21 pilot).
 
-OV-3 is complete. It records the declared ownership/scope fields and gates
-both Stage 0 and Stage 1 termination on a fresh exact-instance OCI read. The
-OCI CLI `join`/`to_string` query shape was verified read-only against the
-protected Oracle Linux instance: its absent ownership tags returned `null`, so
-the pure gate denies mutation. Guarded `status`, `cleanup`, and fail-safe
-`handoff` commands pass 54 offline checks. Purpose-built live cleanup and
-handoff/refusal acceptance both passed.
+*(Completed prior milestones: OV-3 ownership gate, OV-4/OV-5 telemetry and
+permanent-loss live gates, and OV-6 bounded one-shot remote-compute release
+all passed live acceptance by 2026-08-27. Retained-instance task joining and
+an MCP facade remain deferred to stages 08–09.)*
 
 Preferred build entry point remains `make oracle-build-generic`; use an explicit
 `BUILD_NAME` for each diagnostic generation so prior artifacts remain intact.
@@ -380,21 +392,10 @@ artifact changes.  Never place OCI credentials or private-key paths there.
 - 2026-08-25 23:05-23:25 EDT: built, structurally verified, uploaded, and
   imported OV-3 with explicit runtime lookup and serial-visible boundaries.
   Added resumable image import and historical prediction/actual timing tooling.
-- 2026-09-29: G1.2 Live End-to-End Substitute Verification (Stage 19) passed!
-  The Hub (`minius-02`) and Consumer (`z5-02`) successfully synced a substitute using `gips`.
-  - Discovered that `gips publish-tree` creates a feed, which is what the consumer expects (not a Fat Manifest).
-  - Bypassed Guix version derivation drift by creating a Fixed-Output Derivation (FOD) for a static text file.
-  - The Consumer's `gipsd` strips signatures and re-signs locally, requiring `guix archive --authorize` of its local `[guix_signing]` key.
-  - GNS record types were fixed to `16` (TXT) instead of `65536`.
-  - The data plane is proven to work live on Oracle.
-- 2026-09-29: G1.3 Cross Benchmark Boundaries (Stage 20) passed.
-  - Successfully verified all six boundary conditions on the live Hub (`minius-02`) and Consumer (`z5-02`) instances required for the GIPS benchmark protocol.
-  - Log format: `guix build --substitute-urls=...` correctly logs `downloading from <url>`.
-  - `guix gc` coldness: `guix gc -D` removes the specified item from the store.
-  - `ipfs repo gc` coldness: IPFS unpin + GC successfully drops blocks and reduces repo size.
-  - `gipsd` caching: A database wipe and `gipsd` restart successfully forces 404s, proving no hidden consumer cache exists.
-  - `gips publish` fetchability: Publishing an item on the Hub made its JSON metadata resolvable over IPFS on the Consumer.
-  - `sudo -n`: Both guest users have passwordless sudo access.
+- 2026-09-29: G1.2 Live End-to-End Substitute Verification (Stage 19) — **INVALIDATED 2026-10-05 (`HANDOFF.md` §2):**
+  The Hub (`minius-02`) and Consumer (`z5-02`) synced a hand-fed Fixed-Output Derivation (FOD), **not** real GNS discovery (hub `gns_command` was a no-op logging wrapper and consumer had `allow_unsigned = true` with a 0-byte `dummy.pub`). Reopened in `CHECKLIST.md`.
+- 2026-09-29: G1.3 Cross Benchmark Boundaries (Stage 20) — **REOPENED 2026-10-05 (`HANDOFF.md` §2):**
+  Individual boundary probes (`guix gc`, `ipfs repo gc`, `gipsd` DB wipe, `sudo -n`) ran, but end-to-end discovery/fetchability depended on the invalidated Stage 19 setup. Reopened pending G1.1b/G1.2.
 - 2026-09-30: Stage 21 (G1.4 Benchmark Pilot Run) was halted during Consumer `preflight`.
   - The `preflight` command failed for `gips` (`0/22 narinfos available`).
   - Analysis showed that `hub-prepare` relies on `gips publish` which still calls GNS with type `65536`, and `gnunet-gns` is completely missing from the Consumer (G1.1b blocker).

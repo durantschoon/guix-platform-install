@@ -44,47 +44,48 @@ Scripts for installing minimal Guix OS on Framework 13 alongside an existing Pop
 
 ```text
 framework-dual/
-├── install/          # ISO phase: Minimal Guix dual-boot installation
-│   ├── 01-partition-check-{warnings,clean}.sh
-│   ├── 02-mount-existing-{warnings,clean}.sh
-│   ├── 03-config-dual-boot-{warnings,clean}.sh
-│   └── 04-system-init-{warnings,clean}.sh → ../../cloudzy/install/04-*
+├── install/                   # ISO phase: Minimal Guix dual-boot installation (Go)
+│   ├── 01-partition-check.go
+│   ├── 02-mount-existing.go
+│   ├── 03-config-dual-boot.go
+│   ├── 04-system-init.go
+│   ├── state.go
+│   └── *_test.go
 │
-└── postinstall/      # Post-boot phase: Laptop-specific customization
-    ├── customize     # Interactive tool for WiFi firmware, desktop, etc.
-    ├── recipes/      # Modular scripts (to be added)
-    └── templates/    # Pre-configured setups (to be added)
+└── postinstall/               # Post-boot phase: Laptop-specific customization
+    ├── customize              # Interactive tool for WiFi firmware, desktop, etc.
+    └── tests/
 ```
 
-## Installation Scripts (ISO Phase)
+## Installation Steps (ISO Phase)
 
-Located in `install/` - Run from Guix live ISO to create minimal bootable dual-boot system.
+Located in `install/` - Go packages compiled and run by `run-remote-steps.go` from the Guix live ISO to create a minimal bootable dual-boot system:
 
-1. **`01-partition-check-{warnings,clean}.sh`**: Dual-boot partition setup
+1. **`01-partition-check.go`**: Dual-boot partition setup
    - Detects existing ESP (required for dual-boot)
    - Checks for Pop!_OS installation
    - Verifies sufficient free space (warns if < 40GB)
    - Creates new Guix root partition in free space
    - Requires explicit "YES" confirmation
 
-2. **`02-mount-existing-{warnings,clean}.sh`**: Mount existing ESP
+2. **`02-mount-existing.go`**: Mount existing ESP
    - Mounts new Guix root partition
    - Mounts existing ESP (shared with Pop!_OS)
    - Copies Guix store from ISO
    - Sets up bind mounts
 
-3. **`03-config-dual-boot-{warnings,clean}.sh`**: Dual-boot configuration
+3. **`03-config-dual-boot.go`**: Dual-boot configuration
    - Forces UEFI mode (required for Framework 13)
    - Generates **minimal** `/mnt/etc/config.scm` (no desktop, no SSH)
    - Configures bootloader to share ESP with Pop!_OS
-   - Uses `lib/common.sh` for config generation
+   - Uses `lib/common.go` for config generation
 
-4. **`04-system-init-{warnings,clean}.sh`**: System installation
+4. **`04-system-init.go`**: System installation
    - Sets up swap space (default 4G)
    - Pulls specified Guix version
    - Initializes the bootable dual-boot system
 
-These scripts are called automatically by the main installer runner.
+These steps are invoked automatically by `run-remote-steps.go` via `lib/bootstrap-installer.sh`.
 
 ## Customization Tools (Post-Boot Phase)
 
@@ -107,7 +108,7 @@ chmod +x ~/customize
 ./customize
 ```
 
-See `../../postinstall/CUSTOMIZATION.md` for detailed post-boot customization workflows.
+See [`../postinstall/CUSTOMIZATION.md`](../postinstall/CUSTOMIZATION.md) for detailed post-boot customization workflows.
 
 ## Usage
 

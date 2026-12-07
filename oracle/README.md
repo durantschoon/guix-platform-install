@@ -1,6 +1,6 @@
 # Guix System on Oracle Cloud Infrastructure (Always Free)
 
-**Status (2026-08-27): verified through live login and disposable remote execution.** The generic keyless image was published, imported, launched, and accessed with an SSH key supplied only by OCI metadata. The disposable validator has live pass/fail, reconnect/replay, guest-loss, and guarded-cleanup evidence. The bounded one-shot release is still in progress; see the checkpoint linked below.
+**Status (2026-08-27): OV-6 bounded one-shot release complete and live-accepted.** The generic keyless image was published, imported, launched, and accessed with an SSH key supplied only by OCI metadata. The disposable validator passed live acceptance with attributable hashed computation and confirmed exact-instance termination; see the checkpoint linked below.
 
 ## How this platform differs from the others
 
@@ -245,8 +245,7 @@ console's **Add SSH keys** box populates does the right thing, and one image can
 anyone. A baked-in `image/authorized-key.pub` is still honoured if present, and the two
 coexist. See [../docs/ORACLE_ONE_CLICK_ROADMAP.md](../docs/ORACLE_ONE_CLICK_ROADMAP.md).
 
-*Not yet verified on a live instance* — QEMU has no metadata service, so only the
-"no metadata" path is covered locally.
+*Verified live on OCI (2026-08-11 and 2026-08-26; see `docs/ORACLE_VALIDATION_STAGES.md`).*
 
 Open port 22 in the subnet's security list, then:
 

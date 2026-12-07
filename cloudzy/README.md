@@ -38,44 +38,44 @@ These installation scripts are designed for **fresh VPS instances** where you wa
 
 ```text
 cloudzy/
-├── install/          # ISO phase: Minimal Guix installation
-│   ├── 01-partition-{warnings,clean}.sh
-│   ├── 02-mount-bind-{warnings,clean}.sh
-│   ├── 03-config-write-{warnings,clean}.sh
-│   └── 04-system-init-{warnings,clean}.sh
+├── install/              # ISO phase: Minimal Guix installation (Go)
+│   ├── 01-partition.go
+│   ├── 02-mount.go
+│   ├── 03-config.go
+│   ├── 04-system-init.go
+│   └── state.go
 │
-└── postinstall/      # Post-boot phase: VPS-specific customization
-    ├── customize     # Interactive tool for adding SSH, packages, etc.
-    ├── recipes/      # Modular scripts (to be added)
-    └── templates/    # Pre-configured setups (to be added)
+└── postinstall/          # Post-boot phase: VPS-specific customization
+    ├── customize         # Interactive bash customization tool
+    └── customize.scm     # Interactive Guile customization tool
 ```
 
-## Installation Scripts (ISO Phase)
+## Installation Steps (ISO Phase)
 
-Located in `install/` - Run from Guix live ISO to create minimal bootable system.
+Located in `install/` - Go packages compiled and run by `run-remote-steps.go` from the Guix live ISO to create a minimal bootable system:
 
-1. **`01-partition-{warnings,clean}.sh`**: Device detection and partitioning
+1. **`01-partition.go`**: Device detection and partitioning
    - Auto-detects primary storage device or uses `DEVICE` env var
    - Creates GPT partition table with EFI (512MB) and root (remaining)
    - Formats partitions with labels: `EFI` (FAT32) and `GUIX_ROOT` (ext4)
    - Validates device exists before proceeding
 
-2. **`02-mount-bind-{warnings,clean}.sh`**: Mount setup and store copy
+2. **`02-mount.go`**: Mount setup and store copy
    - Mounts partitions by label: `/dev/disk/by-label/GUIX_ROOT` and `/dev/disk/by-label/EFI`
    - Copies Guix store from ISO to target
    - Sets up bind mounts for `/gnu` and `/var/guix`
 
-3. **`03-config-write-{warnings,clean}.sh`**: System configuration
+3. **`03-config.go`**: System configuration
    - Generates **minimal** `/mnt/etc/config.scm` (no desktop, no SSH)
    - Auto-detects BIOS/UEFI boot mode
-   - Uses `lib/common.sh` for config generation
+   - Uses `lib/common.go` for config generation
 
-4. **`04-system-init-{warnings,clean}.sh`**: System installation
+4. **`04-system-init.go`**: System installation
    - Sets up swap space (default 4G)
    - Pulls specified Guix version
    - Initializes the bootable system
 
-These scripts are called automatically by `run-remote-steps.sh`.
+These steps are invoked automatically by `run-remote-steps.go` via `lib/bootstrap-installer.sh`.
 
 ## ⚠️ Important: Daemon Startup Before Reboot
 
@@ -120,7 +120,7 @@ chmod +x ~/customize
 ./customize
 ```
 
-See `../../postinstall/CUSTOMIZATION.md` for detailed post-boot customization workflows.
+See [`../postinstall/CUSTOMIZATION.md`](../postinstall/CUSTOMIZATION.md) for detailed post-boot customization workflows.
 
 ## Environment Variables
 

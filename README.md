@@ -22,6 +22,7 @@ which. Source: [`web/index.html`](web/index.html).
 | **[`cloudzy`](cloudzy/)** | Fresh VPS (Cloudzy, etc.) | ⚠️ **WIPES ENTIRE DISK** | VPS with Guix ISO access |
 | **[`framework`](framework/)** | Framework 13 single-boot | ⚠️ **WIPES ENTIRE DISK** | Framework 13, no existing OS needed |
 | **[`framework-dual`](framework-dual/)** | Framework 13 dual-boot with Pop!_OS | ✅ **PRESERVES existing OS** | Framework 13 with Pop!_OS already installed |
+| **[`oracle`](oracle/)** | Oracle Cloud Always Free (x86_64) | N/A (Image-based) | OCI account (QCOW2 custom image) |
 | **[`raspberry-pi`](raspberry-pi/)** | Raspberry Pi 3/4/5 | N/A (Image-based) | Apple Silicon Mac for building |
 
 ### Hardware Requirements
@@ -60,7 +61,7 @@ See [`QUICKSTART.md`](QUICKSTART.md) for complete instructions.
 - 📚 **Need technical reference?** → [`docs/GUIDE_REFERENCE.md`](docs/GUIDE_REFERENCE.md) - Troubleshooting, technical deep-dives, recovery
 - 👨‍💻 **Contributing to this project?** → [`docs/GUIDE_CONTRIBUTING.md`](docs/GUIDE_CONTRIBUTING.md) - Developer documentation, code patterns, testing
 - 🏛️ **Architecture Decision Records (ADRs)** → [`docs/adr/README.md`](docs/adr/README.md) - Binding architectural decisions and historical refactor records
-- 🖥️ **Platform-specific help?** → See platform READMEs: [`cloudzy/README.md`](cloudzy/README.md), [`framework/README.md`](framework/README.md), [`raspberry-pi/README.md`](raspberry-pi/README.md)
+- 🖥️ **Platform-specific help?** → See platform READMEs: [`cloudzy/README.md`](cloudzy/README.md), [`framework/README.md`](framework/README.md), [`framework-dual/README.md`](framework-dual/README.md), [`oracle/README.md`](oracle/README.md), [`raspberry-pi/README.md`](raspberry-pi/README.md)
 
 **Not sure where to start?** See [`docs/README.md`](docs/README.md) for complete documentation navigation with suggested reading paths.
 
@@ -280,7 +281,7 @@ Scripts detect your location and configure:
 ```bash
 # Set region before installation
 export GUIX_REGION="asia"
-./run-remote-steps.sh
+bash lib/bootstrap-installer.sh <platform>
 
 # Or use custom mirrors
 export GUIX_GIT_URL="https://your-mirror.example.com/guix.git"
@@ -299,9 +300,9 @@ export GUIX_GIT_URL="https://your-mirror.example.com/guix.git"
 - Command output is tee-logged to `/tmp/guix-install.log` during system init steps
 - If an install fails, review `/tmp/guix-install.log` for details
 
-### Go-Based Installer (framework-dual)
+### Go-Based Installer (ISO Platforms)
 
-The `framework-dual` platform uses a **Go-based installer** for reliability and type safety:
+All ISO-based platforms (`cloudzy`, `framework`, `framework-dual`) use a **Go-based installer** (`run-remote-steps.go`) for reliability and type safety. Image-based platforms (`oracle` and `raspberry-pi`) build declarative disk images instead — see [`oracle/README.md`](oracle/README.md) and [`raspberry-pi/README.md`](raspberry-pi/README.md).
 
 **Benefits:**
 
@@ -383,48 +384,22 @@ go build -o run-remote-steps .
 
 ---
 
-### All Platforms Use Go-Based Installer
-
-All platforms (cloudzy, framework, framework-dual, raspberry-pi) now use the **Go-based installer** architecture:
-
-**Benefits:**
-
-- ✅ Type-safe state management (no bash variable passing)
-- ✅ Centralized error handling
-- ✅ Built-in verification via Git and Go modules
-- ✅ Idempotent operations (safe to rerun)
-- ✅ Easier to test and maintain
-
 ## Preparation
 
 ### On local machine
 
-Where repo is cloned, get the shasum256 of the main `run-remote-steps.sh`
-
-**IMPORTANT**: Always get the checksum from the same source you'll download from!
-
-- **For testing/development**: Use `main` branch
-
-- **For stable releases**: Use a specific tag (e.g., `v0.1.3`)
-
-Substitute your command for pbcopy if not on a mac
-
-To check and record on the iso instance:
+Before running the bootstrap on the Guix ISO, record the SHA-256 hash of `SOURCE_MANIFEST.txt` from the same branch or tag you will install from:
 
 ```bash
 # For testing latest changes (main branch)
-shasum -a 256 run-remote-steps.sh | pbcopy
+shasum -a 256 SOURCE_MANIFEST.txt
 
-# For stable version (specific tag)
-git checkout v0.1.3
-shasum -a 256 run-remote-steps.sh | pbcopy
+# For a specific release tag
+git checkout v0.1.6
+shasum -a 256 SOURCE_MANIFEST.txt
 ```
 
-or instead prepare to manually check
-
-```bash
-shasum -a 256 run-remote-steps.sh
-```
+Compare this hash (or its `./hash-to-words` output from `./update-manifest.sh`) when prompted during `lib/bootstrap-installer.sh`.
 
 ## Environment Variables
 
@@ -589,6 +564,8 @@ For detailed testing information, see [`docs/TESTING.md`](docs/TESTING.md).
 Common development tasks have stable GNU Make entry points:
 
 ```bash
+make help
+make check
 make test
 make manifest
 make oracle-help
@@ -648,6 +625,7 @@ This regenerates SHA256 checksums for all critical scripts and displays the mani
 - [cloudzy/README.md](cloudzy/README.md) - VPS installation
 - [framework/README.md](framework/README.md) - Framework 13 single-boot
 - [framework-dual/README.md](framework-dual/README.md) - Framework 13 dual-boot
+- [oracle/README.md](oracle/README.md) - Oracle Cloud Always Free images
 - [raspberry-pi/README.md](raspberry-pi/README.md) - Raspberry Pi images
 
 **Technical documentation:**

@@ -2454,8 +2454,8 @@ ls -lh /mnt/boot/
 
 ### Related Code
 
-- **Implementation:** [lib/common.go:1120-1268](lib/common.go#L1120) - `RunGuixSystemInit()`
-- **Verification:** [lib/common.go:1470-1618](lib/common.go#L1470) - `VerifyAndRecoverKernelFiles()`
+- **Implementation:** [lib/common.go:1120-1268](../lib/common.go#L1120) - `RunGuixSystemInit()`
+- **Verification:** [lib/common.go:1470-1618](../lib/common.go#L1470) - `VerifyAndRecoverKernelFiles()`
 - **Called by:** framework/install/04-system-init.go, framework-dual/install/04-system-init.go
 
 ### Future Investigation

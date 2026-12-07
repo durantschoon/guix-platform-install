@@ -1,8 +1,8 @@
 # Development Notes for Claude Code
 
 > **New session? Read [AGENTS.md](AGENTS.md) first** — it is the short
-> orientation map: current project state, the one test blocking the work in
-> flight, what is machine-local and therefore missing on another machine, and
+> orientation map: current project state, active blockers, what is
+> machine-local and therefore missing on another machine, and
 > the reading order for the rest. This file holds the *rules*; AGENTS.md says
 > *where things stand*. It is vendor-neutral, so it serves any assistant.
 
@@ -11,7 +11,7 @@ This document contains important notes for AI assistants (like Claude Code) work
 ## Expected behavior when updating the code
 
 - Do not remove code without being told explicitly to do so.
-- It is fin and encouraged to flag code that you think should be removed and let the user decide after your updates to a section of code.
+- It is fine and encouraged to flag code that you think should be removed and let the user decide after your updates to a section of code.
 - Each line/block/unit of code should have at least one purpose (goal it is trying to achieve) and if you need to, create a file ending in `codefilename_purpose.txt` which follows the flow of the code, module by module, function by function, variable by variable etc. which states the justification the section. For example include reasoning why a certain setting is kept in the bare minimal config.scm file. You can also leave notes in the right areas of the text file to mention statements of omission, for example "although you might be tempted to include setting X, we leave it out because it causes problem Y" (the more specific the better, for example, in version ABC of guix).
 
 ## Important Constraints
@@ -28,7 +28,7 @@ The Guix ISO terminal has limited Unicode support and will display broken charac
 
 **Affected files:**
 
-- `bootstrap-installer.sh` - Runs on Guix ISO
+- `lib/bootstrap-installer.sh` - Runs on Guix ISO
 - `run-remote-steps.go` - Runs on Guix ISO (compiled and executed during install)
 - Any `**/install/*.sh` or `**/install/*.go` files
 
@@ -73,7 +73,7 @@ emitting: `lsblkTreePrefixCutset` in
 `framework-dual/install/01-partition-check.go`.
 
 **Scope of the check:** `lib/validate-before-deploy.sh` scans
-`bootstrap-installer.sh`, `run-remote-steps.go`, and every `install/*.sh` *and*
+`lib/bootstrap-installer.sh`, `run-remote-steps.go`, and every `install/*.sh` *and*
 `install/*.go`. The `.go` half is the part that matters — the install
 directories contain no `.sh` files at all, so a `.sh`-only glob silently
 scanned one file for years. If you add a platform directory, confirm the
@@ -165,7 +165,7 @@ When creating new diagnostic, utility, or post-install scripts:
 
 ### Installation Flow
 
-1. User downloads `bootstrap-installer.sh` from GitHub
+1. User downloads `lib/bootstrap-installer.sh` from GitHub
 2. Bootstrap script:
    - Downloads repository tarball
    - Verifies checksums against `SOURCE_MANIFEST.txt`
@@ -200,10 +200,10 @@ All installation state is managed through a shared `State` struct (in `framework
 #!/run/current-system/profile/bin/bash
 ```
 
-**DO NOT use `#!/usr/bin/env bash` or `#!/bin/bash` for critical scripts.**
+**DO NOT use `#!/usr/bin/env bash` or `#!/bin/bash` for critical Guix target scripts** (developer tooling that runs on non-Guix hosts may use `#!/usr/bin/env bash`; see `AGENTS.md`).
 
 This applies to:
-- All scripts in the root directory that run on ISO (bootstrap-installer.sh, clean-install.sh, verify-guix-install.sh, recovery-complete-install.sh)
+- All scripts in `lib/` that run on ISO (`lib/bootstrap-installer.sh`, `lib/clean-install.sh`, `lib/verify-guix-install.sh`, `lib/recovery-complete-install.sh`)
 - All scripts in `**/install/*.sh` directories
 - Any script that needs to execute on the Guix ISO
 
@@ -219,10 +219,10 @@ This applies to:
 Use the same path for consistency and reliability.
 
 **Examples:**
-- bootstrap-installer.sh: `#!/run/current-system/profile/bin/bash`
-- clean-install.sh: `#!/run/current-system/profile/bin/bash`
-- verify-guix-install.sh: `#!/run/current-system/profile/bin/bash`
-- recovery-complete-install.sh: `#!/run/current-system/profile/bin/bash`
+- `lib/bootstrap-installer.sh`: `#!/run/current-system/profile/bin/bash`
+- `lib/clean-install.sh`: `#!/run/current-system/profile/bin/bash`
+- `lib/verify-guix-install.sh`: `#!/run/current-system/profile/bin/bash`
+- `lib/recovery-complete-install.sh`: `#!/run/current-system/profile/bin/bash`
 - All postinstall/customize scripts: `#!/run/current-system/profile/bin/bash`
 
 ## Common Pitfalls
@@ -468,7 +468,7 @@ git commit -m "Your commit message"
 
 **Files that require manifest update:**
 
-- `bootstrap-installer.sh`
+- `lib/bootstrap-installer.sh`
 - `run-remote-steps.go`
 - Any file in `**/install/*.go`
 - Any file in `**/install/*.sh`

@@ -233,6 +233,6 @@ bash verify-guix-install.sh
 ## See Also
 
 - [TROUBLESHOOTING.md](TROUBLESHOOTING.md) - Complete troubleshooting and rescue guide
-- [CHECKLIST.md](CHECKLIST.md) - Installation implementation checklist
+- [CHECKLIST.md](../CHECKLIST.md) - Installation implementation checklist
 - [README.md](README.md) - Main installation documentation
 - [INSTALLATION_KNOWLEDGE.md](INSTALLATION_KNOWLEDGE.md) - Technical installation details

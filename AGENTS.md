@@ -3,24 +3,25 @@
 Orientation for any AI agent working in this repository. Vendor-neutral: the
 rules below apply whichever assistant you are.
 
-**Current-state snapshot refreshed 2026-09-21.** Anything about *current state* rots; the "Conventions"
-section does not. When they disagree, trust `git log` and `CHECKLIST.md` over
+**Current-state snapshot refreshed 2026-10-05.** Anything about *current state* rots; the "Conventions"
+section does not. When they disagree, trust `HANDOFF.md`, `git log`, and `CHECKLIST.md` over
 this file, and fix this file.
 
 ## Read in this order
 
 | Read | For |
 |---|---|
+| **`HANDOFF.md`** | Live VM state, measured blockers, and open user decisions (sequestered at `../process/HANDOFF.md`, symlinked here). |
 | **`CLAUDE.md`** | The full operating rules. Despite the name these are **not Claude-specific** — language policy, shebang paths, ASCII constraints, testing workflow. Read it before writing code. |
 | **`CHECKLIST.md`** | What is done and what is next. The five most recent completions are at the top; older ones are in `archive/CHECKLIST_COMPLETED.md`. |
 | **`docs/ORACLE_VALIDATION_CHECKPOINT.md`** | The live-cloud restart point, current evidence boundary, and exact next action. |
 | **`docs/ORACLE_VALIDATION_STAGES.md`** | The Oracle validation work currently in flight and its release gates. |
 | **`docs/GIPS_BENCHMARK_PROTOCOL.md`** | The near-term goal: the pre-registered GIPS timing experiment, its blocking amendment, and what may be claimed from it. |
 | **`docs/ORACLE_ONE_CLICK_ROADMAP.md`** | The friend-facing Oracle path; only the console walkthrough/screenshots remain. |
-| **`docs/stages/README.md`** | How delegated implementation works here — numbered stage prompts, isolated worktrees, review gates. Five stages are merged. |
+| **`docs/stages/README.md`** | How delegated implementation works here — numbered stage prompts, isolated worktrees, review gates, and the stage table. |
 | **`docs/STORY.md`** | Narrative of how the hard problems were actually diagnosed. The one doc that inverts the usual technical/narrative ratio. Optional, but it explains *why* several odd-looking decisions are correct. |
 
-## Where the project is (2026-09-21)
+## Where the project is (2026-10-05)
 
 The goal: someone with no Guix experience gets a free always-on Guix machine on
 Oracle Cloud, configured the way they like.
@@ -51,10 +52,13 @@ Oracle Cloud, configured the way they like.
   worker has already downloaded and pinned, so the GIPS arm measures
   *time-to-available* (subscribe -> mirrored -> installed), with plain
   `guix publish` control arms for the compression confound (protocol
-  amendments 2-4). **Current blocker (G1.1b):** cross-machine discovery runs
-  through `gnunet-gns`, which is not installed anywhere and whose publish
-  invocation looks wrong -- hub -> spoke sync has probably never worked live.
-  Then G1.2: one substitute served end to end between two nodes.
+  amendments 2-4). **Current blocker (G1.1b):** GNUnet 0.27.0 is installed on
+  both VMs and Stage 16 updated `gips-gns` to use `gnunet-namestore`, but live
+  cross-machine discovery is still not working (hub `gns_command` is a no-op
+  wrapper, consumer has `allow_unsigned = true` with 0-byte `dummy.pub`, and
+  the two GNUnet 0.27.0 peers have not completed UDP KX). See `HANDOFF.md`
+  §§2–3 for the next two-peer experiment. Then G1.2: one substitute served end
+  to end via real GNS discovery.
 - **Live Oracle inventory (read-only query, 2026-09-20)**: both Always Free
   micro slots are used by running Guix guests `guix-oracle-minius-02` and
   `guix-oracle-z5-02` (Ashburn AD-1). For the GIPS benchmark `minius-02` is

@@ -39,46 +39,44 @@ These installation scripts are designed for **fresh Framework 13 installations**
 
 ```text
 framework/
-├── install/          # ISO phase: Minimal Guix installation
-│   ├── 01-partition-{warnings,clean}.sh → ../../cloudzy/install/01-*
-│   ├── 02-mount-bind-{warnings,clean}.sh → ../../cloudzy/install/02-*
-│   ├── 03-config-write-{warnings,clean}.sh → ../../cloudzy/install/03-*
-│   └── 04-system-init-{warnings,clean}.sh → ../../cloudzy/install/04-*
+├── install/              # ISO phase: Minimal Guix installation (Go)
+│   ├── 01-partition.go
+│   ├── 02-mount.go
+│   ├── 03-config.go
+│   ├── 03-config_test.go
+│   ├── 04-system-init.go
+│   └── state.go
 │
-└── postinstall/      # Post-boot phase: Laptop-specific customization
-    ├── customize     # Interactive tool for WiFi firmware, desktop, etc.
-    ├── recipes/      # Modular scripts (to be added)
-    └── templates/    # Pre-configured setups (to be added)
+└── postinstall/          # Post-boot phase: Laptop-specific customization
+    └── customize         # Interactive tool for WiFi firmware, desktop, etc.
 ```
 
-## Installation Scripts (ISO Phase)
+## Installation Steps (ISO Phase)
 
-Located in `install/` - All scripts are **symlinked to `cloudzy/install/`** since the single-boot process is identical to VPS installation.
+Located in `install/` - Go packages compiled and run by `run-remote-steps.go` from the Guix live ISO to create a minimal bootable system:
 
-Run from Guix live ISO to create minimal bootable system:
-
-1. **`01-partition-{warnings,clean}.sh`**: Device detection and partitioning
+1. **`01-partition.go`**: Device detection and partitioning
    - Auto-detects Framework 13 NVMe drive (typically `/dev/nvme0n1`)
    - Creates GPT partition table with EFI (512MB) and root (remaining)
    - Formats partitions with labels: `EFI` (FAT32) and `GUIX_ROOT` (ext4)
    - **DESTRUCTIVE**: Wipes entire disk
 
-2. **`02-mount-bind-{warnings,clean}.sh`**: Mount setup and store copy
+2. **`02-mount.go`**: Mount setup and store copy
    - Mounts partitions by label: `/dev/disk/by-label/GUIX_ROOT` and `/dev/disk/by-label/EFI`
    - Copies Guix store from ISO to target
    - Sets up bind mounts for `/gnu` and `/var/guix`
 
-3. **`03-config-write-{warnings,clean}.sh`**: System configuration
+3. **`03-config.go`**: System configuration
    - Generates **minimal** `/mnt/etc/config.scm` (no desktop, no SSH)
    - Detects UEFI boot mode (Framework 13 is UEFI-only)
-   - Uses `lib/common.sh` for config generation
+   - Uses `lib/common.go` for config generation
 
-4. **`04-system-init-{warnings,clean}.sh`**: System installation
+4. **`04-system-init.go`**: System installation
    - Sets up swap space (default 4G)
    - Pulls specified Guix version (with mirror optimization)
    - Initializes the bootable system
 
-These scripts are called automatically by the main installer runner.
+These steps are invoked automatically by `run-remote-steps.go` via `lib/bootstrap-installer.sh`.
 
 ## Customization Tools (Post-Boot Phase)
 
@@ -101,7 +99,7 @@ chmod +x ~/customize
 ./customize
 ```
 
-See `../../postinstall/CUSTOMIZATION.md` for detailed post-boot customization workflows.
+See [`../postinstall/CUSTOMIZATION.md`](../postinstall/CUSTOMIZATION.md) for detailed post-boot customization workflows.
 
 ---
 
@@ -183,37 +181,33 @@ export GUIX_REGION="auto"   # Mirror region: auto, asia, europe, americas
 - Check with `lsblk` to verify device name
 - If different, set: `export DEVICE=/dev/your-device`
 
-### Framework 13 AMD: GDM Login Loop (GPU Firmware Issue)
+### Framework 13 AMD: Channel Pinning & GDM Login Loops (GPU Firmware Issue)
 
-**Problem:** On Framework 13 AMD, you may experience GDM login loops or AMD GPU firmware failures with current guix/nonguix master commits. Symptoms include:
+**Problem:** On Framework 13 AMD, you may experience GDM login loops or AMD GPU firmware failures when the pinned `amdgpu` firmware is older than the GPU. Symptoms include:
 
 - TTY login works, but GDM immediately drops you back to login after entering password
 - `dmesg` shows: `Direct firmware load for amdgpu/psp_14_0_4_toc.bin failed with error -2`
 - GNOME sessions never register and are immediately removed
 
-**Solution:** Use the included `wingolog-channels.scm` to pin to known-good channel commits from [Wingo's Framework 13 AMD guide](https://wingolog.org/archives/2024/02/16/guix-on-the-framework-13-amd) (2024-02-16).
+**Cause:** `psp_14_0_4` is the Strix Point PSP. On a **Ryzen AI 300** machine that firmware (plus `gc_11_5_*` and `dcn_3_5_*`) entered `linux-firmware` in mid-2024, and gfx11.5 support entered Linux 6.10. Anything older cannot drive this GPU.
+
+**Solution:** Use a channel pin **newer** than your GPU (such as the `~/channels.scm` generated from `lib/common.go`), then reconfigure:
 
 ```bash
-# After booting into your installed Guix system (via TTY login)
-# Copy wingolog-channels.scm to your system if not already present
-# (It's included in this repository at framework/wingolog-channels.scm)
-
-# Reconfigure using the pinned channels
-sudo guix time-machine -C ~/wingolog-channels.scm -- \
+sudo guix time-machine -C ~/channels.scm -- \
   system reconfigure /etc/config.scm
-
-# Reboot
 sudo reboot
 ```
 
-The `wingolog-channels.scm` file pins both guix and nonguix channels to commits from February 2024 that are known to work with Framework 13 AMD hardware.
+> **Do not use `wingolog-channels.scm` on Ryzen AI 300:**
+> [Wingo's Framework 13 AMD guide](https://wingolog.org/archives/2024/02/16/guix-on-the-framework-13-amd) pins to February 2024 commits for the earlier **Ryzen 7040** Framework 13. Strix Point shipped in July 2024, so pinning to `wingolog-channels.scm` on Ryzen AI 300 *causes* the `psp_14_0_4` failure rather than fixing it. Check your model first:
+>
+> ```bash
+> cat /sys/class/dmi/id/product_name    # Laptop 13 (AMD Ryzen AI 300 Series)?
+> lspci -nn | grep -iE 'vga|display'    # 1002:1114 = Radeon 890M, Strix Point
+> ```
 
-**What this fixes:**
-- AMD GPU firmware loading (amdgpu driver)
-- GDM/GNOME desktop login
-- Graphics acceleration via DRI3
-
-See [docs/GNOME_LOGIN_TROUBLESHOOTING.md](../docs/GNOME_LOGIN_TROUBLESHOOTING.md) for detailed troubleshooting steps and background.
+See [docs/CHANNEL_PINNING_POLICY.md](../docs/CHANNEL_PINNING_POLICY.md) and [docs/GNOME_LOGIN_TROUBLESHOOTING.md](../docs/GNOME_LOGIN_TROUBLESHOOTING.md) for details.
 
 ---
 

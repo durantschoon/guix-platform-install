@@ -36,7 +36,7 @@ This checklist tracks remaining work for the guix-platform-install project.
 5. ✅ **Known-Good Artifacts Separated from the Generic Installer (2026-08-05)**: Added `known-good/`, holding configurations that demonstrably booted a real machine, captured from that machine's own `provenance-service-type` record — `configuration.scm`, `channels.scm` and `provenance`, straight out of the system closure. That is a stronger claim than the copy in someone's home directory, which drifts the moment it is edited for the next attempt; the closure's copy is immutable and is what the kernel actually booted. **Capture is time-sensitive:** a generation's provenance lives only in that generation, so `guix gc` or `delete-generations` destroys it. `known-good/capture-provenance.scm` (Guile, per the language policy — `guile-3.0-latest` is in `%base-packages`) copies the three files, refuses to overwrite an existing capture, and emits an `ATTESTATION.md` stub whose human-checkable questions stay as explicit `?` rather than a template that gets filled with "works". `--from` also captures a target mounted elsewhere, e.g. mid-install at `/mnt/guixroot`. The separation is now a rule in `CLAUDE.md`: one-machine answers (login shell, keymap, FHS shim) go to `known-good/` or `guix home`; their generalization goes to the installer as a prompt, which is the R1-R4 roadmap below.
 
 **Superseded:**
-- ❌ **Framework-dual Kernel Args Restore (2025-12-31)**: Restored `nomodeset`, `noapic`, `nolapic` after a refactor dropped them. **Reversed on 2026-08-01** — the refactor had been closer to correct. Those arguments were a misdiagnosis, not a hardware workaround. See item 1 above.
+- ❌ **Framework-dual Kernel Args Restore (2025-12-31)**: Restored `nomodeset`, `noapic`, `nolapic` after a refactor dropped them. **Reversed on 2026-08-01** — the refactor had been closer to correct. Those arguments were a misdiagnosis, not a hardware workaround. See [archive/CHECKLIST_COMPLETED.md](archive/CHECKLIST_COMPLETED.md).
 
 **See [archive/CHECKLIST_COMPLETED.md](archive/CHECKLIST_COMPLETED.md) for full history.**
 
@@ -122,30 +122,24 @@ fixed before any data): [docs/GIPS_BENCHMARK_PROTOCOL.md](docs/GIPS_BENCHMARK_PR
   `publish-none` / `publish-zstd` (plain `guix publish` on the hub), one
   primary + three explanatory comparisons fixed in advance, attribution rule
   in protocol amendment 4. 77 offline checks. Not yet run anywhere.
-- ✅ **G1.1b DECIDED by the user 2026-09-21: discovery is real GNS, no shim.**
-  So GIPS gets fixed rather than worked around: publish through
-  `gnunet-namestore -a` (resolve via `gnunet-gns -u` already matches the real
-  tool). That implies, and none of it is built or tested yet: a GNUnet peer on
-  every node; a zone (ego) on the hub that owns the feed label; the spoke
-  learning the hub's zone key, which fits the existing "paste the Hub key"
-  step in `gips-spoke`; and the two peers actually finding each other
-  (HELLO/bootstrap) so a lookup on the spoke reaches the hub's record.
-  **Measured on the hub 2026-09-21 (GNUnet 0.27.0, `~/gnunet-probe.sh`):** a
-  full peer (22 services) raised `used` memory from 309 to 337 MiB with no
-  swap growth -- largest process 20 MiB -- so it fits a 1 GiB micro beside
-  gipsd. The real commands work locally: `gnunet-identity -C ZONE`, then
-  `gnunet-namestore -z ZONE -a -n LABEL -t TXT -V VALUE -e 1h -p`, then
-  `gnunet-gns -r -t TXT -u LABEL.ZONE` returned the value, exit 0. NOT yet
-  tested: resolving from the OTHER machine (needs the spoke to know the hub's
-  zone key, and the two peers to connect). Peer stopped; test ego deleted.
-  `gnunet` goes into `gips/manifest.scm`. The fix is a GIPS source change --
-  make it in `../GIPS` and reconcile the copies in the same sitting.
-- ✅ **G1.1b (original finding, 2026-09-21): cross-machine discovery.** A spoke
-  finds the hub only via GNS, through `gnunet-gns`; GNUnet is not in
-  `gips/manifest.scm`, not on the micros, and the publish invocation
-  (`gnunet-gns record ...`) looks like it is not a real GNUnet command
-  (unverified -- protocol amendment 3(e)). Decide: make GNUnet work on both
-  nodes, or point `gns_command` at something else.
+- [ ] **G1.1b DECIDED by the user 2026-09-21: discovery is real GNS, no shim (REOPENED 2026-10-05).**
+  Stage 16 updated `gips-gns` to publish via `gnunet-namestore`, and GNUnet
+  0.27.0 is installed on both VMs, **but** live inspection on 2026-10-05
+  (`HANDOFF.md` §2) found hub `gns_command` pointing to a no-op logging
+  wrapper (`gnunet-namestore-wrapper.sh`), consumer `allow_unsigned = true`
+  with a 0-byte `dummy.pub`, and no GNUnet peer connection between the two
+  VMs (UDP KX reaches the hub without completing; IPv6 transport assertions).
+  Next experiment: clean IPv4-only / empty-hostlist two-peer test (`HANDOFF.md`
+  §3).
+  *(Historical 2026-09-21 note: a full GNUnet 0.27.0 peer raised `used` memory
+  from 309 to 337 MiB on the 1 GiB micro; local `gnunet-identity` +
+  `gnunet-namestore -z ZONE -a -n LABEL -t TXT -V VALUE -e 1h -p` +
+  `gnunet-gns -r -t TXT -u LABEL.ZONE` worked on one node. Reconcile any
+  source changes with `~/Repos/enveloped/eGIPS`.)*
+- [ ] **G1.1b (original finding, 2026-09-21): cross-machine discovery (REOPENED 2026-10-05).**
+  GNUnet 0.27.0 is now in `gips/manifest.scm` and installed on both micros,
+  but cross-machine peer discovery is still not working live (see above and
+  `HANDOFF.md` §§2–3).
 - **Open decisions ranked by how much they change the outcome (2026-09-21):**
   - HIGH, blocks everything: discovery route (G1.1b) -- real GNUnet vs a
     `gns_command` shim. **Verified 2026-09-21 on the micro:** `gnunet-gns`
@@ -175,7 +169,7 @@ fixed before any data): [docs/GIPS_BENCHMARK_PROTOCOL.md](docs/GIPS_BENCHMARK_PR
     the hostname from instance metadata, beside `metadata-ssh-keys.scm` --
     the generic image must not hardcode a name, and there is no
     `/etc/config.scm` on the guest to reconfigure from.
-  - LOW (noted): `gips/` vs `../GIPS`. Checked 2026-09-21: **no Rust source
+  - LOW (noted): `gips/` vs `~/Repos/enveloped/eGIPS`. Checked 2026-09-21: **no Rust source
     differs**, so the gipsd binary is identical either way; the drift is in the
     Scheme API/service (`dashboard?` field), justfile, two docs, `test_api.scm`.
     Record the commit the binary was built from in the results; reconcile the
@@ -193,23 +187,26 @@ fixed before any data): [docs/GIPS_BENCHMARK_PROTOCOL.md](docs/GIPS_BENCHMARK_PR
   a `(service gips-service-type)` line alone cannot work yet; it should extend
   or require kubo and gnunet services; (3) `gips/guix.scm` lists `gnunet` but
   not `kubo`, and cannot build at all until `#:cargo-inputs` is real.
-- ✅ G1.1d gipsd reports what it is (2026-09-21): ChronVer by commit date +
+- ✅ G1.1d gipsd reports what it is (2026-09-21; updated Stages 18 & 22): ChronVer by commit date +
   commit/tree state + protocol versions, via `gipsd --version`,
   `gips --version` and `GET /status`; `gipsd` no longer swallows arguments
-  silently. Scheme and rationale in `gips/README.md`. Tested on macOS (137
-  tests across the four touched crates); **not yet rebuilt on the guests, whose
-  installed binaries predate it.** FLAGGED: `make gips-start` and the
-  benchmark's default `--gipsd-start` pass `--config PATH`, which gipsd has
-  always ignored -- it worked only because PATH is the default location. It
-  now logs a warning. Decide: drop the flag from callers, or make gipsd honour
-  it.
-- ✅ G1.2 Two live nodes, hub + consumer, with GIPS actually serving one
-  substitute end to end (`guix build /gnu/store/...-hello` on the consumer with
-  `--substitute-urls=http://127.0.0.1:8080` only). This is roadmap Step 1 below
-  and has never been done; the benchmark is meaningless until it passes.
-- ✅ G1.3 Cross the six boundaries in protocol section 8 on that pair
+  silently. Scheme and rationale in `gips/README.md`. Stage 18 made `gipsd`
+  honour `--config PATH` (still verify installer callers and benchmark
+  defaults agree). Stage 22 (`1ecd817`) rebuilt and deployed `gips`/`gipsd`
+  to both guests, **but** built from a copied tree without `.git`, yielding
+  `commit unknown` (not a publishable measurement build per protocol §10;
+  rebuild with `GIPS_COMMIT`/`GIPS_COMMIT_EPOCH` or from a git clone).
+- [ ] G1.2 Two live nodes, hub + consumer, with GIPS actually serving one
+  substitute end to end via real GNS discovery (`guix build /gnu/store/...-hello`
+  on the consumer with `--substitute-urls=http://127.0.0.1:8080` only).
+  **REOPENED 2026-10-05 (`HANDOFF.md` §2):** Stage 19's "pass" used a hand-fed
+  fixed-output derivation with a no-op GNS wrapper and `allow_unsigned = true`,
+  not real discovery.
+- [ ] G1.3 Cross the six boundaries in protocol section 8 on that pair
   (log format, `guix gc` coldness, `ipfs repo gc` coldness, gipsd caching,
-  publish -> fetchable, `sudo -n`)
+  publish -> fetchable, `sudo -n`). **REOPENED 2026-10-05 (`HANDOFF.md` §2):**
+  depends on honest G1.1b / G1.2; Stage 21 (G1.4 pilot) confirmed BLOCKED on
+  G1.1b.
 - [ ] G1.4 Pilot: 2 blocks of `small`; confirm every row is `ok` and rx_bytes
   is plausible for both arms
 - [ ] G1.5 Full run: 20 blocks x 4 arms, each of `small` and `medium` (fixed
@@ -235,9 +232,7 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
 - Step 2: Build & publish a GIPS-enabled Oracle image variant with declarative `(service gips-service-type ...)`
 - Step 3: Dual-image availability decision: decide if GIPS is default or opt-in, while always offering the baseline minimal image (`guix-oracle-generic.qcow2`) without P2P daemons for users who prefer it
 
-**Primary Focus: Cloudzy Installation Testing**
-
-### Cloudzy Installation Testing (CURRENT PRIORITY)
+### Cloudzy Installation Testing (Paused — superseded by GIPS Benchmark priority)
 **Focus**: Verify kernel symlink fix and recovery tool work correctly
 
 **Recent Fixes:**
@@ -347,11 +342,11 @@ See [docs/GUILE_CONVERSION.md](docs/GUILE_CONVERSION.md) for comprehensive plan.
     - **Integration**: Added to all mount steps (cloudzy, framework, framework-dual)
     - **Recovery scripts**:
       - `lib/fix-iso-artifacts.sh` - Quick symlink fixes
-      - `lib/recover-filesystem-invariants.sh` - Complete recovery with system rebuild
+      - `lib/enforce-guix-filesystem-invariants.sh` - Complete recovery with system rebuild
     - **Status**: ✅ Complete - future installs automatically fix these issues
   - ✅ **D-Bus activation failure fixed** → Root cause was ISO artifacts copying `/var/run` as directory
     - **Status**: ✅ Fixed by ensuring `/var/run` is correct symlink before system init
-    - **For existing installations**: Use `lib/recover-filesystem-invariants.sh` for complete recovery
+    - **For existing installations**: Use `lib/enforce-guix-filesystem-invariants.sh` for complete recovery
 
 **System Recovery Status (2025-11-23):**
 

@@ -264,7 +264,7 @@ See `packageCount` and which `packages` were found
 ### Related Documentation
 
 - [INSTALLATION_KNOWLEDGE.md](INSTALLATION_KNOWLEDGE.md) - Background on kernel/initrd issues
-- [CHECKLIST.md](CHECKLIST.md) - Installation status and recovery procedures
+- [CHECKLIST.md](../CHECKLIST.md) - Installation status and recovery procedures
 
 ### Getting Help
 
