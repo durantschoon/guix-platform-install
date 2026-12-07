@@ -825,7 +825,7 @@ everyone**.
 | Step | Effort | Blocked by |
 |---|---|---|
 | 2. Publish one generic image (release + checksum, import from URL) | Small | ✅ **DONE** 2026-08-11 |
-| 3. Console-only path (no CLI, no Guix — docs + screenshots) | Small | Unblocked; not the active remote-compute release path |
+| 3. Console-only path (no CLI, no Guix — docs + screenshots) | Small | Walkthrough written 2026-12-06 ([docs/ORACLE_NEWCOMER_WALKTHROUGH.md](docs/ORACLE_NEWCOMER_WALKTHROUGH.md)); open: screenshots, a newcomer run, per-OS versions for macOS / Windows / Linux ([capture plan](web/screenshots/PER_OS_CAPTURE.md)) |
 | 4. Preferences at first boot (hostname, timezone, shell, user) | Medium | ✅ **DONE** (stage 03) |
 | 5. Capacity handling | Small | ✅ **DONE** (stage 01) — reasoned, never seen a real refusal |
 | 6. Web UI to show friends | Medium | ✅ **DONE** presentation-only (stage 02) — marks step 3's screenshot gap |

@@ -191,6 +191,14 @@ With steps 1-2 done, the friend needs no CLI and no Guix at all:
 
 Deliverable is documentation plus screenshots, not code.
 
+**Documentation: written 2026-12-06, not yet newcomer-tested.**
+[ORACLE_NEWCOMER_WALKTHROUGH.md](ORACLE_NEWCOMER_WALKTHROUGH.md) is the
+click-by-click version of the five steps above. Still open: console
+screenshots, a newcomer run on a fresh account, and **separate walkthroughs or
+screenshot sets for macOS, Windows and Linux** (requested 2026-12-06), because
+the steps on the user's own computer (SSH key, checksum, `ssh`) differ by
+system. Capture instructions: [../web/screenshots/PER_OS_CAPTURE.md](../web/screenshots/PER_OS_CAPTURE.md).
+
 ## Step 4 — Preferences (DONE)
 
 Implemented via the Oracle first-boot preferences flow (merged on `main`).
