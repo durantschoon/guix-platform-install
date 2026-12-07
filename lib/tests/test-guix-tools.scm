@@ -1169,11 +1169,23 @@ when in a checkout, otherwise everything outside .git and .claude."
 
 (section "8. Bootstrap delivery")
 
-(let* ((text (file-text (repo "lib/bootstrap-installer.sh")))
-       (block (string-match "CRITICAL_SCRIPTS=\\(([^)]*)\\)" text))
-       (entries (if block
-                    (map (lambda (m) (match:substring m 1))
-                         (list-matches "\"([^\"]+)\"" (match:substring block 1)))
+;;; The delivery list lives in lib/bootstrap-installer.scm as
+;;; (define critical-scripts '(...)); lib/bootstrap-installer.sh only forwards
+;;; to it.  Read as data, not loaded, so nothing in the file runs.
+(let* ((block (call-with-input-file (repo "lib/bootstrap-installer.scm")
+                (lambda (port)
+                  (let loop ()
+                    (let ((form (read port)))
+                      (cond
+                       ((eof-object? form) #f)
+                       ((and (pair? form) (eq? (car form) 'define)
+                             (pair? (cdr form)) (eq? (cadr form) 'critical-scripts))
+                        form)
+                       (else (loop))))))))
+       (value (and block (pair? (cddr block)) (caddr block)))
+       (entries (if (and (pair? value) (eq? (car value) 'quote)
+                         (pair? (cdr value)) (list? (cadr value)))
+                    (cadr value)
                     '())))
   (check "CRITICAL_SCRIPTS is found" block)
   (check "CRITICAL_SCRIPTS names lib/clean-install.scm"

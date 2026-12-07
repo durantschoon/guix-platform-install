@@ -179,7 +179,8 @@ check_unicode() {
     # output, write it as a \u escape so the source stays ASCII. Worked
     # example: lsblkTreePrefixCutset in
     # framework-dual/install/01-partition-check.go.
-    for script in lib/bootstrap-installer.sh run-remote-steps.go \
+    for script in lib/bootstrap-installer.sh lib/bootstrap-installer.scm \
+                  run-remote-steps.go \
                   cloudzy/install/*.sh cloudzy/install/*.go \
                   framework*/install/*.sh framework*/install/*.go; do
         [[ -f "$script" ]] || continue
@@ -249,6 +250,7 @@ check_shebangs() {
         investigate-kernel-location.sh \
         fix_guix_cursor.sh \
         lib/bootstrap-installer.sh \
+        lib/bootstrap-installer.scm \
         lib/clean-install.scm \
         lib/recovery-complete-install.sh \
         lib/verify-guix-install.sh \

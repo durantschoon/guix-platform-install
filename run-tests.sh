@@ -149,6 +149,21 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # The bootstrap installer (lib/bootstrap-installer.scm) and its bash
+    # forwarder (lib/bootstrap-installer.sh). Offline: temp root, a fixture
+    # tarball, shimmed curl, go, sudo, setfont, showconsolefont and guile;
+    # the expected outputs are the replaced bash's, frozen. Placed before the
+    # GIPS suites so a GIPS failure (which exits) cannot skip it.
+    echo -e "${YELLOW}Testing Bootstrap Installer...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s lib/tests/test-bootstrap.scm; then
+        echo -e "${GREEN}[OK] Bootstrap installer tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Bootstrap installer tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # GIPS (GNU Guix IPFS Substitutes) tests.
     if [ -f "postinstall/recipes/add/gips.scm" ]; then
         echo -e "${YELLOW}Testing GIPS Post-Install Recipe...${NC}"

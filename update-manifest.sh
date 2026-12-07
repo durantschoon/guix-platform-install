@@ -42,6 +42,11 @@ echo "" >> "$MANIFEST_FILE"
 hash=$(shasum -a 256 lib/bootstrap-installer.sh | awk '{print $1}')
 echo "$hash  lib/bootstrap-installer.sh" >> "$MANIFEST_FILE"
 
+# Bootstrap installer logic (Guile; the .sh above forwards to it, and it
+# checks its own hash against this entry)
+hash=$(shasum -a 256 lib/bootstrap-installer.scm | awk '{print $1}')
+echo "$hash  lib/bootstrap-installer.scm" >> "$MANIFEST_FILE"
+
 # Cleanup script (prepare for fresh install)
 hash=$(shasum -a 256 lib/clean-install.scm | awk '{print $1}')
 echo "$hash  lib/clean-install.scm" >> "$MANIFEST_FILE"

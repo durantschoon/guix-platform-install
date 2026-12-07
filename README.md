@@ -445,6 +445,8 @@ shasum -a 256 SOURCE_MANIFEST.txt
 
 Compare this hash (or its `./hash-to-words` output from `./update-manifest.sh`) when prompted during `lib/bootstrap-installer.sh`.
 
+Once you confirm it, the bootstrap also checks its own Guile code (`lib/bootstrap-installer.scm`, which `lib/bootstrap-installer.sh` downloads and runs) against that manifest, and stops if they differ.
+
 ## Environment Variables
 
 ### Pre-Installation Setup (Recommended)

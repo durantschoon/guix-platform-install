@@ -1,0 +1,186 @@
+bootstrap-installer.scm -- purpose and design notes
+===================================================
+
+What it is for
+--------------
+
+The project's front door on the Guix ISO.  It downloads the repository
+tarball, checks every file listed in the tarball's SOURCE_MANIFEST.txt,
+shows the manifest's SHA-256 (and its hash-to-words form) and asks the user
+on /dev/tty whether it matches what they recorded on their own machine
+(README.md, "Preparation"), checks its own code against that manifest,
+copies the recovery tools to /root, builds run-remote-steps with go and
+runs it.
+
+Users do not fetch this file themselves.  The documented command is still
+
+  curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-installer.sh | bash -s -- <platform>
+
+and lib/bootstrap-installer.sh is now a bash forwarder of under 20 lines:
+it downloads this file from the same repository and ref (GUIX_INSTALL_REPO,
+GUIX_INSTALL_REF, same defaults as before) and runs it with
+/run/current-system/profile/bin/guile, passing the arguments and the
+environment through and exiting with its status.  The URL is in many docs
+and in users' hands, so the name stays; the logic moved to Guile because
+Guile is on the ISO and the project's language policy puts Guix-target
+logic there.
+
+It is a port of the bash it replaced (git show ac18a80:lib/bootstrap-installer.sh):
+the same environment variables, flags, output lines, /dev/tty prompts,
+exit statuses and order.  lib/tests/test-bootstrap.scm compares it with that
+bash's output, frozen on a fixture.
+
+The forwarder
+-------------
+
+- Everything is in a function called on the last line (`main "$@"').
+  Under `curl ... | bash', bash reads the script from the pipe a line at a
+  time and its children inherit that pipe; a child started before the last
+  line could swallow the rest of the script.  With the call on the last
+  line, bash has read everything before guile starts.
+- guile runs as a child, not with exec (CLAUDE.md, Common Pitfalls 6).
+- guile's stdin is /dev/tty when it can be opened (tested by opening it,
+  not with `-r', which is true even without a controlling terminal), else
+  the inherited stdin.  The .scm opens /dev/tty itself for its prompts in
+  any case, as the bash did, so the stdin it inherits matters only to the
+  programs it runs (run-remote-steps reads /dev/tty too).
+- curl runs with -fsSL and without -k: the forwarder's download is the
+  code that is about to check everything else.
+- The temporary copy is removed by an EXIT trap.
+
+Flow
+----
+
+Data
+  default-repository, default-reference: the bash defaults.
+  known-platforms: the cases run-remote-steps.go handles.
+  console-font-directory, go-cache-directory, go-temp-directory,
+  recovery-directory: the absolute paths the bash touched; each is prefixed
+  with ROOT.
+  critical-scripts: the bash CRITICAL_SCRIPTS list, in order.  Kept as a
+  plain quoted list so lib/tests/test-guix-tools.scm (section 8) can read it
+  as data without loading the file.
+  self-manifest-entry: "lib/bootstrap-installer.scm".
+
+bootstrap-installer (#:root, #:input, #:self)
+  The whole script.  ROOT (default "", the real filesystem) prefixes the
+  absolute paths above; tests point it at a temporary directory.  INPUT is
+  the port answers are read from; #f (what main passes) opens /dev/tty on
+  first use, as the bash's `read ... </dev/tty' did, so piping something in
+  does not answer the questions.  SELF is the file the self-check hashes;
+  main leaves the default, this file as guile loaded it (the forwarder's
+  temporary copy).  Returns the exit status instead of exiting, so the
+  tests can call it.  The bash's `exit N' and `set -e' aborts are a throw
+  to 'bootstrap-exit; the bash's EXIT trap (rm -rf the work directory) is
+  the dynamic-wind after-thunk, which also returns to the starting
+  directory.
+
+run-bootstrap
+  The bash body, top to bottom, in the bash order.
+
+parse-arguments
+  --channel-repo, --channel-branch, --channel-path as before.  A flag with
+  no value ended the bash with "$2: unbound variable" (set -u), status 1;
+  this prints "bootstrap-installer: FLAG: missing value" on stderr, status
+  1.
+
+console-font-setup, find-font, large-font-names, choose-font,
+current-console-font, set-font
+  The USEBIGFONT block.  find-font keeps the bash's two-step match: exact
+  NAME.psf, NAME.psfu or NAME, then `ls | grep -E "^NAME\."' entries whose
+  name up to the first ".psf" is NAME.  The regex is built the same way
+  (Guile's regexps are the C library's POSIX extended ones).  directory-names
+  sorts by the locale as ls did.  bash-integer reproduces `[[ x -ge 1 ]]'
+  reading a leading 0 as octal ("08" is an error, "010" is 8).
+
+The manifest
+  manifest-entries parses as the bash loop did: lines starting with # and
+  empty lines skipped, first and second whitespace-separated fields, a last
+  line without a newline not read.  verify-manifest-files skips entries that
+  are not regular files, as before.
+
+confirm-manifest-hash
+  The hash, words, "Quick:" line and the y/N question.  read-one-char is
+  bash's `read -n 1 -r': on a terminal it switches canonical mode off with
+  `stty -F /dev/tty -icanon min 1 time 0' for the one character and
+  restores the saved settings (stty -g) after, so "y" needs no Enter, as
+  before.  If stty is missing or fails it reads in line mode.  The saved
+  mode comes back on every way out of the read, as with bash: a
+  dynamic-wind covers normal return and non-local exits, and a SIGINT
+  handler installed only for the duration of the read restores the mode,
+  puts the previous handler back and exits 130 (Ctrl+C).  Without it,
+  Ctrl+C at the prompt would leave the user's terminal non-canonical.
+
+self-check
+  See "Allowed behaviour changes" 3.
+
+Running programs
+  run uses system* with the program name (found through PATH) and its
+  arguments; capture uses open-pipe* the same way.  No bash, no sh -c, no
+  `system' with a shell string.  `2>/dev/null' is with-stderr-discarded.
+  `echo HASH | ./hash-to-words' feeds the hash through a pipe made with
+  (pipe).  Output is flushed before every child so lines stay in order.
+
+main and the guard
+  Same guard as framework/postinstall/customize.scm: main runs only when the
+  file is executed, not when it is loaded (the tests load it).
+
+Allowed behaviour changes
+-------------------------
+
+1. Positional platform.  Since 8f6228c the bash rejected every positional
+   argument ("Unknown argument: framework-dual", exit 1), while QUICKSTART.md,
+   README.md and docs/GUIDE_DUAL_BOOT.md show `bash -s -- framework-dual'.
+   Now at most one positional argument naming cloudzy, framework or
+   framework-dual is accepted and overrides GUIX_PLATFORM.  A second one,
+   an unknown platform name or an unknown flag exits 1 with a message that
+   shows both forms (the argument and GUIX_PLATFORM=).  With no positional
+   argument nothing changes, and GUIX_PLATFORM is still not validated.
+2. sha256sum (coreutils) instead of `shasum -a 256' (Perl), as in the
+   other Guile tools.  Same hash, same output.
+3. Self-check.  After the user confirms the manifest hash, the SHA-256 of
+   the running file is compared with the manifest's entry for
+   lib/bootstrap-installer.scm.  Match: one line, "[OK] The running
+   bootstrap matches lib/bootstrap-installer.scm in the manifest".
+   Mismatch, or no entry: the same kind of message as a file mismatch
+   (Expected/Got, CDN lag, or a forwarder and tarball from different refs)
+   and exit 1, before anything is copied or built.  This extends the
+   manifest the user confirmed to the code doing the checking: the tarball's
+   own copy of the .scm was already checked by the file loop, but the
+   running copy came separately from raw.githubusercontent.  With no
+   SOURCE_MANIFEST.txt in the tarball the bash skipped verification with a
+   warning; this does the same and so skips the self-check too.
+
+Ported as they are (not fixed here)
+-----------------------------------
+
+- curl -k on the tarball download.
+- With USEBIGFONT naming a missing font, no solar24x32 fallback and no font
+  of size 16 or more in the font directory, the bash tested $SELECTED_FONT,
+  which was never set, and `set -u' ended it with status 1 after printing
+  the "Please choose a font" header.  Same here, with
+  "bootstrap-installer: SELECTED_FONT: unbound variable" on stderr.
+- If showconsolefont is on PATH and fails, `pipefail' and `set -e' ended
+  the bash silently with showconsolefont's status.  Same here.
+- If ./hash-to-words exists but fails, the assignment ended the bash with
+  its status; if it prints fewer than three words, `set -u' ended it with
+  status 1.  Same here.
+- A failing sha256sum (unreadable file) ends the run with its status.
+
+Deliberate small differences
+----------------------------
+
+- /dev/tty is not ROOT-prefixed; tests pass a string port through #:input.
+- Messages that bash itself printed on stderr (unbound variable, cd and cp
+  errors, the octal error) are written by this file in similar words.  The
+  exit statuses are the bash's.
+- If /dev/tty cannot be opened, this prints "/dev/tty: <reason>" on stderr;
+  the exit paths are the bash's (status 1).
+
+Shebang
+-------
+
+The three-line meta-switch form (guile \ / --no-auto-compile -s / !#), as in
+customize.scm.  The forwarder calls /run/current-system/profile/bin/guile by
+that literal path.  That guile is at that path on the Guix ISO is assumed
+(guile is in %base-packages), not measured by the tests.
