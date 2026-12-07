@@ -414,7 +414,7 @@ fi
 # Copy critical scripts to /root for manual recovery if needed
 echo "Installing critical recovery scripts to /root..."
 CRITICAL_SCRIPTS=(
-    "lib/clean-install.sh"
+    "lib/clean-install.scm"
     "lib/verify-guix-install.sh"
     "lib/recovery-complete-install.sh"
     "tools/serve-logs.scm"

@@ -158,20 +158,20 @@ The installer includes a channel management utility that works with any reposito
 
 ```bash
 # Show current channel status
-./lib/channel-utils.sh status
+./lib/channel-utils.scm status
 
 # Set up default channels
-./lib/channel-utils.sh setup-default
+./lib/channel-utils.scm setup-default
 
 # Download channels from any repository (guix-config, guix-channels, etc.)
-./lib/channel-utils.sh download https://github.com/user/guix-config main channels/
-./lib/channel-utils.sh download https://github.com/user/my-guix-setup main config/
+./lib/channel-utils.scm download https://github.com/user/guix-config main channels/
+./lib/channel-utils.scm download https://github.com/user/my-guix-setup main config/
 
 # Validate channel configuration
-./lib/channel-utils.sh validate
+./lib/channel-utils.scm validate
 
 # Interactive setup
-./lib/channel-utils.sh interactive
+./lib/channel-utils.scm interactive
 ```
 
 ## Channel Detection Logic

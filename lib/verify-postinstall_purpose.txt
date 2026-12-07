@@ -1,0 +1,80 @@
+verify-postinstall.scm -- purpose and design notes
+==================================================
+
+What it is for
+--------------
+
+After the postinstall scripts are downloaded to an installed Guix system,
+check that what is on disk is what the repository published: download
+SOURCE_MANIFEST.txt from GitHub and compare SHA-256 hashes of
+lib/guile-config-helper.scm and each platform's postinstall/customize.scm.
+
+Run from the top of the downloaded tree; every path is relative to the
+current directory, so there is no ROOT prefix (the bash touched no absolute
+path apart from the manifest URL).
+
+It is a port of the bash lib/verify-postinstall.sh it replaced: the same
+output lines, the same order, the same exit statuses.
+
+Flow
+----
+
+verify-postinstall-manifest-url
+  The raw GitHub URL of SOURCE_MANIFEST.txt on main.
+
+mark-ok / mark-bad / mark-skip
+  The bash printed U+2713, U+2717 and U+2298.  Postinstall output may use
+  Unicode (CLAUDE.md), but the source stays ASCII, so they are written as
+  \u escapes.  main sets the output port to UTF-8 so the bytes are the
+  bash's whatever the locale (under LANG=C Guile would print "?").
+
+verify-postinstall-platforms
+  cloudzy, framework, framework-dual, raspberry-pi, in the bash order.  A
+  platform whose customize.scm is absent is skipped silently, as before.
+
+command-output
+  Runs a program found through PATH with open-pipe* (no shell), returns its
+  stdout and exit code.  This is how curl and sha256sum are run, and why the
+  tests can shim them by putting a directory first in PATH.
+
+manifest-expected-hash
+  The bash pipeline
+    grep -A 100 "^## SECTION" | grep "FILE" | awk '{print $1}' | head -1
+  reproduced as written, quirks included: the section header and the file
+  name are basic regular expressions, the file matches anywhere in a line
+  (substring, so "a/b.scm" would also match "xa/b.scm"), and the window is
+  the header plus the next 100 lines, which can run past the end of the
+  section into the next one.  See the open questions in the change that
+  introduced this file; changing the matching was out of scope for a port.
+
+file-sha256
+  sha256sum FILE, first field.  "" on failure, which then reports as a
+  mismatch, as the bash's empty $(...) did.
+
+verify-file
+  Not found -> "(not found, skipping)"; no manifest line -> "(not in
+  manifest, skipping)"; hashes equal -> the check mark; else the mismatch
+  line with Expected/Got, and #f.
+
+verify-postinstall (#:url)
+  The script.  Returns 1 on a failed download, and 1 at the FIRST mismatch:
+  the bash ran under `set -e', so a verify_file returning 1 ended it there,
+  without the "Verification Complete" footer.  `every' stops at the first
+  #f, which reproduces that.  Returns 0 otherwise.
+
+main and the guard
+  Same guard as framework/postinstall/customize.scm.
+
+Deliberate deviations from the bash
+-----------------------------------
+
+- Hashing uses sha256sum (coreutils, in %base-packages) instead of
+  `shasum -a 256'.  shasum is a Perl script and Perl is not in
+  %base-packages, so on a minimal installed system the bash could not hash
+  at all.  The hash and the output are the same.
+
+Not changed, worth knowing
+--------------------------
+
+- curl is not in %base-packages either.  Where it is missing, the download
+  fails and the tool prints the download error and exits 1, as the bash did.

@@ -78,5 +78,5 @@ Statements of omission
 - add_framework_hardware: the bash file defined it (a copy of the Framework
   13 firmware edit) but no key called it.  Dead code; not ported.
 - No GUIX_REGION handling for channels: see postinstall/lib_purpose.txt.
-- raspberry-pi/postinstall/templates/ (setup-config.sh and the config-pi*.txt
-  files) are separate tools, not part of this menu, and are unchanged.
+- raspberry-pi/postinstall/templates/ (setup-config.scm and the config-pi*.txt
+  files) are separate tools, not part of this menu.

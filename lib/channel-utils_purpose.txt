@@ -1,0 +1,81 @@
+channel-utils.scm -- purpose and design notes
+=============================================
+
+What it is for
+--------------
+
+Manage ~/.config/guix/channels.scm on an installed system: show it, write
+the default (nonguix + the official channels), fetch one from a git
+repository, check it, or do any of these from a small menu.
+
+It is a port of the bash lib/channel-utils.sh it replaced: the same
+subcommands and arguments, the same files read and written, the same output
+lines (colours included) and the same exit statuses.
+
+Flow
+----
+
+color-* and info / success / warn / error-line
+  The bash printf helpers: "<colour>[TAG]<reset> message".  ESC is written
+  as "\x1b" so the source stays ASCII.
+
+default-channels-text
+  The channels.scm setup-default writes, byte for byte, including the final
+  newline `echo' added.  It already carries the nonguix channel
+  introduction (commit 897c1a47..., the nonguix signing key fingerprint), so
+  `guix pull' authenticates nonguix.
+
+guix-config-dir / channels-file
+  $HOME/.config/guix and its channels.scm.  Read from HOME each call, so the
+  tests point HOME at a temporary directory.
+
+regular-file?, mkdir-p, delete-tree, cat
+  `[[ -f ]]', `mkdir -p', `rm -rf' (never following symlinks) and `cat'
+  (bytes copied as they are).
+
+show-channel-status  (status)
+setup-default-channels  (setup-default)
+validate-channels  (validate)
+  As the bash.  validate runs `guix describe --format=channels' with its
+  output and errors drained through a pipe and dropped (the bash sent both
+  to /dev/null); a failure is a warning, expected on the ISO, and the exit
+  status stays 0.
+
+download-user-channels  (download <url> [branch] [path])
+  Clone with `git clone --branch BRANCH --depth 1' into
+  ROOT/tmp/guix-channels-<pid>, take PATH/channels.scm or, failing that,
+  channels.scm, config/channels.scm or .config/guix/channels.scm at the top
+  of the clone, copy it to ~/.config/guix/channels.scm and print it.  The
+  clone is removed when the procedure returns (the bash used an EXIT trap).
+  ROOT (default "") exists only so the tests keep the clone out of the real
+  /tmp.
+
+read-variable, prompt  (interactive)
+  The bash used `read -p TEXT VAR' on standard input.  Ported as bash
+  behaves: the prompt goes to stderr and only when standard input is a
+  terminal; a backslash quotes the next character and a trailing backslash
+  continues the line (no -r); leading and trailing blanks are trimmed; end
+  of input makes read fail, and `set -e' ended the script with status 1.
+
+channel-utils (program args #:root #:input)
+  The bash main: dispatch on the first argument, `help' when it is missing
+  or empty, help (status 0) for any unknown command.  PROGRAM is what the
+  help prints for $0.  Returns the exit status.
+
+main and the guard
+  Same guard as framework/postinstall/customize.scm.
+
+Deliberate deviations from the bash
+-----------------------------------
+
+- None in what the tool writes or prints.  External programs (git, guix)
+  are run by name through PATH, without a shell.
+- If `cp' failed the bash printed cp's own message; this prints
+  "cp: <reason>" on stderr, then the same [ERROR] line.
+
+Overlap to be aware of
+----------------------
+
+postinstall/lib.scm has channels-scm-text, which honours GUIX_GIT_URL and
+NONGUIX_GIT_URL and writes introductions for both channels.  setup-default
+here writes the fixed text above, as the bash did.

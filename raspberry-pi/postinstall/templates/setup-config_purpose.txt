@@ -1,0 +1,61 @@
+setup-config.scm -- purpose and design notes
+============================================
+
+What it is for
+--------------
+
+On the Raspberry Pi, install the config.txt template for the board's model
+as /boot/config.txt, keeping the old file as a timestamped backup.  With no
+argument it reads the model from /proc/device-tree/model.  The templates
+(config-pi3.txt, config-pi4.txt, config-pi5.txt) sit next to this file.
+
+It is a port of the bash setup-config.sh it replaced: the same arguments,
+files, output lines and exit statuses.
+
+Flow
+----
+
+setup-config-script-dir
+  The bash SCRIPT_DIR: the directory this file is in, where the templates
+  are looked up.
+
+color-* and echo-e
+  The bash printed with `echo -e', which turned the \033 in its colour
+  variables into ESC (written "\x1b[" here) and would also interpret a
+  backslash escape in the message.  echo-e interprets the same escapes (\a \b \e \E \f \n \r \t \v \\ \0NNN \xHH,
+  \c), so output, including a model name typed with a backslash, matches.
+
+print-status / print-success / print-warning / print-error
+  [INFO], [SUCCESS], [WARNING], [ERROR], coloured, as the bash.
+
+show-usage
+  The usage text, with the program name ($0) filled in.
+
+detect-pi-model (#:root)
+  Substring match of "Raspberry Pi 3/4/5" in ROOT/proc/device-tree/model,
+  else "unknown".  The file is read as Latin-1 so the trailing NUL and any
+  byte value read safely.
+
+copy-config (model #:root #:script-dir)
+  Template missing -> error, 1.  ROOT/boot not a directory -> error, 1.
+  Existing ROOT/boot/config.txt -> copied to
+  config.txt.backup.YYYYmmdd_HHMMSS (local time, `date +%Y%m%d_%H%M%S').
+  Then the template is copied over config.txt.  A failed copy prints a cp
+  style message on stderr and returns 1, where `set -e' stopped the bash.
+
+setup-config (program args #:root #:script-dir)
+  The bash main: one argument (pi3/pi4/pi5, help, or invalid), none
+  (auto-detect), or too many.  Returns the exit status.
+
+ROOT (default "") prefixes /proc/device-tree/model and /boot so the tests
+use a temporary directory.  main passes nothing.
+
+main and the guard
+  Same guard as framework/postinstall/customize.scm.
+
+Deliberate deviations from the bash
+-----------------------------------
+
+- None in what it writes to stdout or to /boot.  Bash also printed a
+  warning on stderr when the device-tree model's trailing NUL was dropped
+  ("ignored null byte in input"); that bash diagnostic has no counterpart.

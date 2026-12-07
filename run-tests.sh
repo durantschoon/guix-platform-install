@@ -134,6 +134,21 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # The small Guix-target Guile tools (lib/clean-install.scm,
+    # lib/verify-postinstall.scm, lib/channel-utils.scm and the Pi
+    # setup-config.scm). Offline: temp roots, shimmed curl and guix, a local
+    # bare git repository. Placed before the GIPS suites so a GIPS failure
+    # (which exits) cannot skip it.
+    echo -e "${YELLOW}Testing Guix Tools...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s lib/tests/test-guix-tools.scm; then
+        echo -e "${GREEN}[OK] Guix tools tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Guix tools tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # GIPS (GNU Guix IPFS Substitutes) tests.
     if [ -f "postinstall/recipes/add/gips.scm" ]; then
         echo -e "${YELLOW}Testing GIPS Post-Install Recipe...${NC}"

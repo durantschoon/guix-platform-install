@@ -99,7 +99,7 @@ Users can verify their downloaded postinstall scripts:
 
 ```bash
 # On Guix system after downloading customize scripts
-bash lib/verify-postinstall.sh
+guile --no-auto-compile -s lib/verify-postinstall.scm
 ```
 
 This compares local file checksums against `SOURCE_MANIFEST.txt` from GitHub.
@@ -110,7 +110,7 @@ This compares local file checksums against `SOURCE_MANIFEST.txt` from GitHub.
 guix-platform-install/
 ├── lib/
 │   ├── guile-config-helper.scm      # Core S-expression parser
-│   └── verify-postinstall.sh        # Checksum verification tool
+│   └── verify-postinstall.scm       # Checksum verification tool
 ├── framework-dual/
 │   └── postinstall/
 │       ├── customize                # Main customization script

@@ -353,12 +353,12 @@ If you need to change your Pi model's boot configuration:
 # (from the templates directory in this repository)
 
 # Auto-detect your Pi model and setup config
-./setup-config.sh
+./setup-config.scm
 
 # Or specify your model manually
-./setup-config.sh pi4    # For Raspberry Pi 4
-./setup-config.sh pi5    # For Raspberry Pi 5
-./setup-config.sh pi3    # For Raspberry Pi 3
+./setup-config.scm pi4    # For Raspberry Pi 4
+./setup-config.scm pi5    # For Raspberry Pi 5
+./setup-config.scm pi3    # For Raspberry Pi 3
 ```
 
 ---
@@ -533,7 +533,7 @@ guix system image --system=aarch64-linux config.scm
 - **Solution**: Use the setup script to auto-detect and configure
 
 ```bash
-./setup-config.sh
+./setup-config.scm
 ```
 
 **Problem**: Config changes not taking effect

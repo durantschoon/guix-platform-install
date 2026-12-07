@@ -1,0 +1,1191 @@
+#!/run/current-system/profile/bin/guile \
+--no-auto-compile -s
+!#
+
+;;; test-guix-tools.scm --- Tests for the four small Guix-target Guile tools
+;;;
+;;; Covers lib/clean-install.scm, lib/verify-postinstall.scm,
+;;; lib/channel-utils.scm and raspberry-pi/postinstall/templates/setup-config.scm,
+;;; which replaced bash scripts of the same names.  Each tool is loaded into
+;;; its own module (its main does not run on load) and driven through the
+;;; procedure its main calls, with every absolute path under a temporary
+;;; root.
+;;;
+;;; The expected outputs are the bash scripts' own results, captured once on
+;;; the same fixtures before the bash was deleted and frozen here as
+;;; literals.  Paths in them are written as placeholders (@ROOT@, @HOME@,
+;;; @DIR@) and backup timestamps as @TS@.
+;;;
+;;; Offline: no network, no /boot, /mnt, /root, /tmp/channels.scm or
+;;; ~/.config/guix.  HOME and PATH are set here; curl and guix are shimmed;
+;;; the git repository downloaded from is a local bare repository built here.
+;;;
+;;; Run: guile --no-auto-compile -s lib/tests/test-guix-tools.scm
+;;; Exits 0 if every check passes, 1 otherwise.
+
+(use-modules (ice-9 format)
+             (ice-9 ftw)
+             (ice-9 popen)
+             (ice-9 rdelim)
+             (ice-9 regex)
+             (srfi srfi-1))
+
+(define repository-root
+  (dirname (dirname (dirname (canonicalize-path (current-filename))))))
+
+(define (repo path) (string-append repository-root "/" path))
+
+;;; ---------------------------------------------------------------------------
+;;; Harness
+;;; ---------------------------------------------------------------------------
+
+(define *failures* 0)
+(define *checks* 0)
+
+(define (pass label)
+  (set! *checks* (+ *checks* 1))
+  (format #t "  \x1b[0;32m[OK]\x1b[0m   ~a\n" label))
+
+(define (fail label reason)
+  (set! *checks* (+ *checks* 1))
+  (set! *failures* (+ *failures* 1))
+  (format #t "  \x1b[0;31m[FAIL]\x1b[0m ~a\n         ~a\n" label reason))
+
+(define (check label ok? . reason)
+  (if ok? (pass label) (fail label (if (null? reason) "" (car reason)))))
+
+(define (check-equal label got want)
+  (check label (equal? got want) (format #f "got ~s, want ~s" got want)))
+
+(define (section title)
+  (format #t "\n~a\n" title))
+
+(define (quietly thunk)
+  "Run THUNK with its output captured; return (value . output)."
+  (let* ((value #f)
+         (output (with-output-to-string (lambda () (set! value (thunk))))))
+    (cons value output)))
+
+(define (make-temp-dir)
+  (canonicalize-path
+   (mkdtemp (string-append (or (getenv "TMPDIR") "/tmp") "/test-guix-tools-XXXXXX"))))
+
+(define (mkdir-p dir)
+  (unless (file-exists? dir)
+    (mkdir-p (dirname dir))
+    (mkdir dir)))
+
+(define (write-file path content)
+  (mkdir-p (dirname path))
+  (call-with-output-file path (lambda (port) (display content port))))
+
+(define (write-executable path content)
+  (write-file path content)
+  (chmod path #o755))
+
+(define (file-text path) (call-with-input-file path read-string))
+
+(define (delete-tree path)
+  (let ((info (false-if-exception (lstat path))))
+    (when info
+      (if (eq? (stat:type info) 'directory)
+          (begin
+            (for-each (lambda (n) (delete-tree (string-append path "/" n)))
+                      (scandir path (lambda (n) (not (member n '("." ".."))))))
+            (rmdir path))
+          (delete-file path)))))
+
+(define (command-output . args)
+  "Stdout of ARGS (a program and its arguments), and its exit code."
+  (let* ((port (apply open-pipe* OPEN_READ args))
+         (text (read-string port))
+         (status (close-pipe port)))
+    (cons text (status:exit-val status))))
+
+(define (fill template . pairs)
+  "Replace each placeholder in TEMPLATE: PAIRS is placeholder, value, ..."
+  (let loop ((text template) (pairs pairs))
+    (if (null? pairs)
+        text
+        (loop (regexp-substitute/global #f (regexp-quote (car pairs)) text
+                                        'pre (cadr pairs) 'post)
+              (cddr pairs)))))
+
+(define (with-env bindings thunk)
+  "Run THUNK with the environment variables in BINDINGS ((name . value) ...)
+set, restoring the old values afterwards."
+  (let ((saved (map (lambda (b) (cons (car b) (getenv (car b)))) bindings)))
+    (dynamic-wind
+      (lambda () (for-each (lambda (b) (setenv (car b) (cdr b))) bindings))
+      thunk
+      (lambda ()
+        (for-each (lambda (s) (if (cdr s) (setenv (car s) (cdr s)) (unsetenv (car s))))
+                  saved)))))
+
+(define (with-cwd dir thunk)
+  (let ((saved (getcwd)))
+    (dynamic-wind (lambda () (chdir dir)) thunk (lambda () (chdir saved)))))
+
+(define (in-git-checkout?)
+  (with-cwd repository-root
+    (lambda ()
+      (false-if-exception
+       (equal? (command-output "git" "rev-parse" "--is-inside-work-tree")
+               (cons "true\n" 0))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Load the four tools, each into its own module
+;;; ---------------------------------------------------------------------------
+
+(define (load-tool path)
+  "Load PATH into a fresh module and return the module.  The tool's main
+guard sees this test as the program, so main does not run."
+  (let ((module (make-fresh-user-module)))
+    (save-module-excursion
+     (lambda ()
+       (set-current-module module)
+       (load (repo path))))
+    module))
+
+(define tool-files
+  '("lib/clean-install.scm"
+    "lib/verify-postinstall.scm"
+    "lib/channel-utils.scm"
+    "raspberry-pi/postinstall/templates/setup-config.scm"))
+
+(define clean-install-module (load-tool "lib/clean-install.scm"))
+(define verify-postinstall-module (load-tool "lib/verify-postinstall.scm"))
+(define channel-utils-module (load-tool "lib/channel-utils.scm"))
+(define setup-config-module
+  (load-tool "raspberry-pi/postinstall/templates/setup-config.scm"))
+
+(define clean-install (module-ref clean-install-module 'clean-install))
+(define verify-postinstall (module-ref verify-postinstall-module 'verify-postinstall))
+(define file-sha256 (module-ref verify-postinstall-module 'file-sha256))
+(define channel-utils (module-ref channel-utils-module 'channel-utils))
+(define setup-config (module-ref setup-config-module 'setup-config))
+
+(define shell-shebang "#!/bin/sh\n")
+
+;;; ---------------------------------------------------------------------------
+;;; 1. clean-install
+;;; ---------------------------------------------------------------------------
+
+(section "1. clean-install")
+
+(define ci-frozen-remove "=== Guix Installer Cleanup ===
+
+This script will remove all installer artifacts to prepare for a clean reinstall.
+
+Files that will be removed:
+  - /mnt/etc/config.scm (generated configuration)
+  - /tmp/channels.scm (nonguix channel configuration)
+  - /root/bootstrap-installer.sh (downloaded bootstrap script)
+  - /root/bootstrap.sh (alternative name, if present)
+  - /root/run-remote-steps (compiled installer binary)
+  - /root/guix-init-time-machine.sh (helper script)
+  - /root/recovery-complete-install.sh (recovery script)
+  - /tmp/guix-install.log (installation log)
+
+WARNING: This will NOT remove:
+  - Partitions or filesystem data
+  - /mnt/gnu/store/ (already downloaded packages)
+  - /mnt/boot/ files (if any exist)
+
+
+Starting cleanup...
+
+=== Configuration Files ===
+[REMOVED] @ROOT@/mnt/etc/config.scm
+[NOT FOUND] @ROOT@/tmp/channels.scm
+
+=== Bootstrap Scripts ===
+[REMOVED] @ROOT@/root/bootstrap-installer.sh
+[NOT FOUND] @ROOT@/root/bootstrap.sh
+
+=== Compiled Binaries and Helper Scripts ===
+[REMOVED] @ROOT@/root/run-remote-steps
+[NOT FOUND] @ROOT@/root/guix-init-time-machine.sh
+[NOT FOUND] @ROOT@/root/recovery-complete-install.sh
+
+=== Installation Logs ===
+[REMOVED] @ROOT@/tmp/guix-install.log
+
+=== Cleanup Summary ===
+Removed: 4 files
+Not found: 4 files
+
+Files removed:
+  - @ROOT@/mnt/etc/config.scm
+  - @ROOT@/root/bootstrap-installer.sh
+  - @ROOT@/root/run-remote-steps
+  - @ROOT@/tmp/guix-install.log
+
+[OK] Cleanup complete!
+
+Next steps:
+  1. Download the latest bootstrap installer:
+     curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-installer.sh -o bootstrap-installer.sh
+
+  2. Run the installer with your platform:
+     bash bootstrap-installer.sh framework-dual
+
+  3. The installer will download fresh source code and compile a new binary
+
+")
+(define ci-frozen-empty "=== Guix Installer Cleanup ===
+
+This script will remove all installer artifacts to prepare for a clean reinstall.
+
+Files that will be removed:
+  - /mnt/etc/config.scm (generated configuration)
+  - /tmp/channels.scm (nonguix channel configuration)
+  - /root/bootstrap-installer.sh (downloaded bootstrap script)
+  - /root/bootstrap.sh (alternative name, if present)
+  - /root/run-remote-steps (compiled installer binary)
+  - /root/guix-init-time-machine.sh (helper script)
+  - /root/recovery-complete-install.sh (recovery script)
+  - /tmp/guix-install.log (installation log)
+
+WARNING: This will NOT remove:
+  - Partitions or filesystem data
+  - /mnt/gnu/store/ (already downloaded packages)
+  - /mnt/boot/ files (if any exist)
+
+
+Starting cleanup...
+
+=== Configuration Files ===
+[NOT FOUND] @ROOT@/mnt/etc/config.scm
+[NOT FOUND] @ROOT@/tmp/channels.scm
+
+=== Bootstrap Scripts ===
+[NOT FOUND] @ROOT@/root/bootstrap-installer.sh
+[NOT FOUND] @ROOT@/root/bootstrap.sh
+
+=== Compiled Binaries and Helper Scripts ===
+[NOT FOUND] @ROOT@/root/run-remote-steps
+[NOT FOUND] @ROOT@/root/guix-init-time-machine.sh
+[NOT FOUND] @ROOT@/root/recovery-complete-install.sh
+
+=== Installation Logs ===
+[NOT FOUND] @ROOT@/tmp/guix-install.log
+
+=== Cleanup Summary ===
+Removed: 0 files
+Not found: 8 files
+
+[OK] Cleanup complete!
+
+Next steps:
+  1. Download the latest bootstrap installer:
+     curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-installer.sh -o bootstrap-installer.sh
+
+  2. Run the installer with your platform:
+     bash bootstrap-installer.sh framework-dual
+
+  3. The installer will download fresh source code and compile a new binary
+
+")
+(define ci-frozen-cancel "=== Guix Installer Cleanup ===
+
+This script will remove all installer artifacts to prepare for a clean reinstall.
+
+Files that will be removed:
+  - /mnt/etc/config.scm (generated configuration)
+  - /tmp/channels.scm (nonguix channel configuration)
+  - /root/bootstrap-installer.sh (downloaded bootstrap script)
+  - /root/bootstrap.sh (alternative name, if present)
+  - /root/run-remote-steps (compiled installer binary)
+  - /root/guix-init-time-machine.sh (helper script)
+  - /root/recovery-complete-install.sh (recovery script)
+  - /tmp/guix-install.log (installation log)
+
+WARNING: This will NOT remove:
+  - Partitions or filesystem data
+  - /mnt/gnu/store/ (already downloaded packages)
+  - /mnt/boot/ files (if any exist)
+
+
+Cleanup cancelled.
+")
+(define ci-frozen-eof "=== Guix Installer Cleanup ===
+
+This script will remove all installer artifacts to prepare for a clean reinstall.
+
+Files that will be removed:
+  - /mnt/etc/config.scm (generated configuration)
+  - /tmp/channels.scm (nonguix channel configuration)
+  - /root/bootstrap-installer.sh (downloaded bootstrap script)
+  - /root/bootstrap.sh (alternative name, if present)
+  - /root/run-remote-steps (compiled installer binary)
+  - /root/guix-init-time-machine.sh (helper script)
+  - /root/recovery-complete-install.sh (recovery script)
+  - /tmp/guix-install.log (installation log)
+
+WARNING: This will NOT remove:
+  - Partitions or filesystem data
+  - /mnt/gnu/store/ (already downloaded packages)
+  - /mnt/boot/ files (if any exist)
+
+")
+
+(let* ((root (make-temp-dir))
+       (present '("/mnt/etc/config.scm" "/root/bootstrap-installer.sh"
+                  "/root/run-remote-steps" "/tmp/guix-install.log"))
+       (absent '("/tmp/channels.scm" "/root/bootstrap.sh"
+                 "/root/guix-init-time-machine.sh"
+                 "/root/recovery-complete-install.sh"))
+       (keep (string-append root "/root/keep.txt")))
+  (for-each (lambda (p) (write-file (string-append root p) "x\n")) present)
+  (write-file keep "keep\n")
+  (define (run answer)
+    (quietly (lambda () (clean-install #:root root
+                                       #:input (open-input-string answer)))))
+
+  (let ((result (run "n\n")))
+    (check-equal "answer n: exit status" (car result) 0)
+    (check-equal "answer n: output equals the bash" (cdr result) ci-frozen-cancel)
+    (check "answer n: nothing removed"
+           (every (lambda (p) (file-exists? (string-append root p))) present)))
+
+  (let ((result (run "")))
+    (check-equal "no answer (end of input): exit status 1, as read under set -e"
+                 (car result) 1)
+    (check-equal "no answer: output equals the bash" (cdr result) ci-frozen-eof))
+
+  (let ((result (run "y\n")))
+    (check-equal "answer y: exit status" (car result) 0)
+    (check-equal "answer y: output equals the bash"
+                 (cdr result) (fill ci-frozen-remove "@ROOT@" root))
+    (check "answer y: the listed files present are removed"
+           (not (any (lambda (p) (file-exists? (string-append root p))) present)))
+    (check "answer y: a file not on the list is left" (file-exists? keep)))
+
+  (let ((result (run "YES\n")))
+    (check-equal "second run (YES): exit status" (car result) 0)
+    (check-equal "second run: every file NOT FOUND, summary 0/8, as the bash"
+                 (cdr result) (fill ci-frozen-empty "@ROOT@" root))
+    (check "second run: the unlisted file is still there" (file-exists? keep))
+    (check "no file was created for the absent names"
+           (not (any (lambda (p) (file-exists? (string-append root p))) absent))))
+  (delete-tree root))
+
+;;; ---------------------------------------------------------------------------
+;;; 2. verify-postinstall
+;;; ---------------------------------------------------------------------------
+
+(section "2. verify-postinstall")
+
+(define vp-frozen-manifest "# Source Manifest
+
+## Guile Library Scripts
+
+78d1950be584881175681b583396a3edf33164a75fe06c6528fb480375ce17de  lib/guile-config-helper.scm
+
+## Post-Install Customization Scripts
+
+65169977ebae4f190a36608bf2aa912cf40d9b7ce9c9142ae917a66ad6aa214b  framework/postinstall/customize.scm
+a24a34e0d7e1b9c1d6aef3b9ded02e948e16ee7a5014afa6ff4ce13407ba48be  raspberry-pi/postinstall/customize.scm
+")
+(define vp-frozen-match "=== Postinstall Script Verification ===
+
+Downloading manifest...
+Manifest downloaded successfully
+
+Verifying Guile library scripts...
+  \u2713 lib/guile-config-helper.scm
+
+Verifying postinstall customize scripts...
+  \u2713 framework/postinstall/customize.scm
+  \u2298 framework-dual/postinstall/customize.scm (not in manifest, skipping)
+  \u2713 raspberry-pi/postinstall/customize.scm
+
+=== Verification Complete ===
+
+If all files show \u2713, your postinstall scripts are verified.
+If any show \u2717, re-download those files or check for updates.
+")
+(define vp-frozen-missing "=== Postinstall Script Verification ===
+
+Downloading manifest...
+Manifest downloaded successfully
+
+Verifying Guile library scripts...
+  \u2298 lib/guile-config-helper.scm (not found, skipping)
+
+Verifying postinstall customize scripts...
+  \u2713 framework/postinstall/customize.scm
+  \u2298 framework-dual/postinstall/customize.scm (not in manifest, skipping)
+  \u2713 raspberry-pi/postinstall/customize.scm
+
+=== Verification Complete ===
+
+If all files show \u2713, your postinstall scripts are verified.
+If any show \u2717, re-download those files or check for updates.
+")
+(define vp-frozen-mismatch "=== Postinstall Script Verification ===
+
+Downloading manifest...
+Manifest downloaded successfully
+
+Verifying Guile library scripts...
+  \u2713 lib/guile-config-helper.scm
+
+Verifying postinstall customize scripts...
+  \u2717 framework/postinstall/customize.scm (checksum mismatch!)
+    Expected: 65169977ebae4f190a36608bf2aa912cf40d9b7ce9c9142ae917a66ad6aa214b
+    Got:      ba4540860400c4cbcc56587d10eaaef5795bdccbfde08cd987401a9063261210
+")
+(define vp-frozen-curl-fails "=== Postinstall Script Verification ===
+
+Downloading manifest...
+Error: Failed to download manifest from GitHub
+")
+
+(let* ((dir (make-temp-dir))
+       (tree (string-append dir "/tree"))
+       (manifest (string-append dir "/manifest.txt"))
+       (good-bin (string-append dir "/bin-good"))
+       (bad-bin (string-append dir "/bin-bad"))
+       (helper (string-append tree "/lib/guile-config-helper.scm"))
+       (framework-menu (string-append tree "/framework/postinstall/customize.scm")))
+  (write-file helper "(define helper 1)\n")
+  (write-file framework-menu ";; framework menu\n")
+  (write-file (string-append tree "/framework-dual/postinstall/customize.scm")
+              ";; framework-dual menu\n")
+  (write-file (string-append tree "/raspberry-pi/postinstall/customize.scm")
+              ";; raspberry-pi menu\n")
+  (write-file manifest vp-frozen-manifest)
+  (write-executable (string-append good-bin "/curl")
+                    (string-append shell-shebang "cat '" manifest "'\n"))
+  (write-executable (string-append bad-bin "/curl")
+                    (string-append shell-shebang
+                                   "echo 'curl: (22) fixture failure' >&2\nexit 22\n"))
+  (define (run bin)
+    (with-env `(("PATH" . ,(string-append bin ":" (getenv "PATH"))))
+      (lambda () (with-cwd tree (lambda () (quietly verify-postinstall))))))
+
+  (let ((result (run good-bin)))
+    (check-equal "(a) all hashes match: exit status" (car result) 0)
+    (check-equal "(a) all hashes match: output equals the bash"
+                 (cdr result) vp-frozen-match))
+
+  (rename-file helper (string-append dir "/helper.bak"))
+  (let ((result (run good-bin)))
+    (check-equal "(a') a listed file missing: exit status" (car result) 0)
+    (check-equal "(a') a listed file missing: output equals the bash"
+                 (cdr result) vp-frozen-missing))
+  (rename-file (string-append dir "/helper.bak") helper)
+
+  (write-file framework-menu ";; altered\n")
+  (let ((result (run good-bin)))
+    (check-equal "(b) one file altered: exit status 1" (car result) 1)
+    (check-equal "(b) one file altered: stops at the first mismatch, as the bash"
+                 (cdr result) vp-frozen-mismatch))
+  (write-file framework-menu ";; framework menu\n")
+
+  (let ((result (run bad-bin)))
+    (check-equal "(c) curl fails: exit status 1" (car result) 1)
+    (check-equal "(c) curl fails: the bash error line"
+                 (cdr result) vp-frozen-curl-fails))
+
+  (let ((frozen-hash
+         "65169977ebae4f190a36608bf2aa912cf40d9b7ce9c9142ae917a66ad6aa214b")
+        (sha256sum-hash
+         (car (string-split (car (command-output "sha256sum" framework-menu))
+                            #\space))))
+    (check-equal "(d) the hash procedure equals sha256sum"
+                 (file-sha256 framework-menu) sha256sum-hash)
+    (check-equal "(d) ... and the hash the bash's manifest recorded"
+                 (file-sha256 framework-menu) frozen-hash))
+  (delete-tree dir))
+
+;;; ---------------------------------------------------------------------------
+;;; 3. channel-utils
+;;; ---------------------------------------------------------------------------
+
+(section "3. channel-utils")
+
+(define cu-frozen-setup-default "
+=== Setting up Default Channels ===
+\x1b[0;32m[OK]\x1b[0m Default channels configured (nonguix + official)
+\x1b[0;34m[INFO]\x1b[0m Channels file: @HOME@/.config/guix/channels.scm
+")
+(define cu-frozen-setup-default-file "(cons* (channel
+        (name 'nonguix)
+        (url \"https://gitlab.com/nonguix/nonguix\")
+        (branch \"master\")
+        (introduction
+         (make-channel-introduction
+          \"897c1a470da759236cc11798f4e0a5f7d4d59fbc\"
+          (openpgp-fingerprint
+           \"2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5\"))))
+       %default-channels)
+")
+(define cu-frozen-status-none "
+=== Channel Status ===
+\x1b[1;33m[WARN]\x1b[0m No channels.scm found - using default channels only
+Location: @HOME@/.config/guix/channels.scm
+")
+(define cu-frozen-status-file "
+=== Channel Status ===
+Channels file: @HOME@/.config/guix/channels.scm
+
+Current channel configuration:
+(cons* (channel
+        (name 'nonguix)
+        (url \"https://gitlab.com/nonguix/nonguix\")
+        (branch \"master\")
+        (introduction
+         (make-channel-introduction
+          \"897c1a470da759236cc11798f4e0a5f7d4d59fbc\"
+          (openpgp-fingerprint
+           \"2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5\"))))
+       %default-channels)
+
+")
+(define cu-frozen-download-branch-path "
+=== Downloading Channels from Repository ===
+Repository: file://@DIR@/bare.git
+Branch: cfg
+Path: config/
+
+\x1b[0;34m[INFO]\x1b[0m Cloning channel repository...
+\x1b[0;32m[OK]\x1b[0m Channels configured from: file://@DIR@/bare.git
+\x1b[0;34m[INFO]\x1b[0m Channels file: @HOME@/.config/guix/channels.scm
+
+Channel configuration:
+;; cfg branch
+(list (channel (name (quote extra)) (url \"file:///fixture/extra\")))
+")
+(define cu-frozen-download-branch-path-file ";; cfg branch
+(list (channel (name (quote extra)) (url \"file:///fixture/extra\")))
+")
+(define cu-frozen-download-default "
+=== Downloading Channels from Repository ===
+Repository: file://@DIR@/bare.git
+Branch: main
+Path: channels/
+
+\x1b[0;34m[INFO]\x1b[0m Cloning channel repository...
+\x1b[0;32m[OK]\x1b[0m Channels configured from: file://@DIR@/bare.git
+\x1b[0;34m[INFO]\x1b[0m Channels file: @HOME@/.config/guix/channels.scm
+
+Channel configuration:
+;; root-level
+(list)
+")
+(define cu-frozen-download-default-file ";; root-level
+(list)
+")
+(define cu-frozen-download-bad-url "
+=== Downloading Channels from Repository ===
+Repository: file://@DIR@/nonexistent.git
+Branch: main
+Path: channels/
+
+\x1b[0;34m[INFO]\x1b[0m Cloning channel repository...
+\x1b[0;31m[ERROR]\x1b[0m Failed to clone repository: file://@DIR@/nonexistent.git
+")
+(define cu-frozen-download-no-url "\x1b[0;31m[ERROR]\x1b[0m Usage: channel-utils.sh download <repo-url> [branch] [path]
+")
+(define cu-frozen-validate-none "
+=== Validating Channel Configuration ===
+\x1b[1;33m[WARN]\x1b[0m No channels.scm found - will use default channels
+")
+(define cu-frozen-validate-ok "
+=== Validating Channel Configuration ===
+\x1b[0;34m[INFO]\x1b[0m Checking channels file: @HOME@/.config/guix/channels.scm
+
+Channel configuration:
+(cons* (channel
+        (name 'nonguix)
+        (url \"https://gitlab.com/nonguix/nonguix\")
+        (branch \"master\")
+        (introduction
+         (make-channel-introduction
+          \"897c1a470da759236cc11798f4e0a5f7d4d59fbc\"
+          (openpgp-fingerprint
+           \"2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5\"))))
+       %default-channels)
+
+\x1b[0;34m[INFO]\x1b[0m Validating channel configuration...
+\x1b[0;32m[OK]\x1b[0m Channel configuration is valid
+")
+(define cu-frozen-validate-fails "
+=== Validating Channel Configuration ===
+\x1b[0;34m[INFO]\x1b[0m Checking channels file: @HOME@/.config/guix/channels.scm
+
+Channel configuration:
+(cons* (channel
+        (name 'nonguix)
+        (url \"https://gitlab.com/nonguix/nonguix\")
+        (branch \"master\")
+        (introduction
+         (make-channel-introduction
+          \"897c1a470da759236cc11798f4e0a5f7d4d59fbc\"
+          (openpgp-fingerprint
+           \"2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5\"))))
+       %default-channels)
+
+\x1b[0;34m[INFO]\x1b[0m Validating channel configuration...
+\x1b[1;33m[WARN]\x1b[0m Channel validation failed - this is expected on ISO
+\x1b[0;34m[INFO]\x1b[0m Channels will be validated during system init
+")
+(define cu-frozen-interactive-1 "
+=== Interactive Channel Configuration ===
+
+1) Use default channels (nonguix + official)
+2) Download channels from your Git repository
+3) Skip channel configuration
+
+
+=== Setting up Default Channels ===
+\x1b[0;32m[OK]\x1b[0m Default channels configured (nonguix + official)
+\x1b[0;34m[INFO]\x1b[0m Channels file: @HOME@/.config/guix/channels.scm
+")
+(define cu-frozen-interactive-3 "
+=== Interactive Channel Configuration ===
+
+1) Use default channels (nonguix + official)
+2) Download channels from your Git repository
+3) Skip channel configuration
+
+\x1b[0;34m[INFO]\x1b[0m Skipping channel configuration
+")
+(define cu-frozen-interactive-9 "
+=== Interactive Channel Configuration ===
+
+1) Use default channels (nonguix + official)
+2) Download channels from your Git repository
+3) Skip channel configuration
+
+\x1b[0;31m[ERROR]\x1b[0m Invalid choice
+")
+(define cu-frozen-interactive-eof "
+=== Interactive Channel Configuration ===
+
+1) Use default channels (nonguix + official)
+2) Download channels from your Git repository
+3) Skip channel configuration
+
+")
+(define cu-frozen-help-no-argument "Guix Channel Management Utilities
+
+Usage: channel-utils.sh <command> [args...]
+
+Commands:
+  status          Show current channel status
+  setup-default   Set up default channels (nonguix + official)
+  download <url> [branch] [path]  Download channels from Git repository
+  validate        Validate current channel configuration
+  interactive     Interactive channel setup
+  help            Show this help message
+
+Examples:
+  channel-utils.sh status
+  channel-utils.sh setup-default
+  channel-utils.sh download https://github.com/user/channels main config/
+  channel-utils.sh interactive
+")
+(define cu-frozen-help-unknown "Guix Channel Management Utilities
+
+Usage: channel-utils.sh <command> [args...]
+
+Commands:
+  status          Show current channel status
+  setup-default   Set up default channels (nonguix + official)
+  download <url> [branch] [path]  Download channels from Git repository
+  validate        Validate current channel configuration
+  interactive     Interactive channel setup
+  help            Show this help message
+
+Examples:
+  channel-utils.sh status
+  channel-utils.sh setup-default
+  channel-utils.sh download https://github.com/user/channels main config/
+  channel-utils.sh interactive
+")
+
+(let* ((dir (make-temp-dir))
+       (root (string-append dir "/root"))
+       (home (string-append dir "/home"))
+       (channels (string-append home "/.config/guix/channels.scm"))
+       (work (string-append dir "/work"))
+       (bare (string-append dir "/bare.git"))
+       (guix-ok (string-append dir "/guix-ok"))
+       (guix-fails (string-append dir "/guix-fails")))
+  (mkdir-p (string-append root "/tmp"))
+  (write-executable (string-append guix-ok "/guix")
+                    (string-append shell-shebang
+                                   "echo 'guix describe output'\necho noise >&2\nexit 0\n"))
+  (write-executable (string-append guix-fails "/guix")
+                    (string-append shell-shebang "echo 'guix: error' >&2\nexit 1\n"))
+
+  ;; The repository downloaded from: main has channels.scm at the top and a
+  ;; config/channels.scm; branch cfg changes config/channels.scm.
+  (define (git . args)
+    (apply system* "git" "-C" work "-c" "user.name=test" "-c" "user.email=test@example"
+           args))
+  (mkdir-p work)
+  (system* "git" "init" "-q" "-b" "main" work)
+  (write-file (string-append work "/config/channels.scm")
+              "(list (channel (name (quote guix)) (url \"file:///fixture/guix\")))\n")
+  (write-file (string-append work "/channels.scm") ";; root-level\n(list)\n")
+  (git "add" "-A")
+  (git "commit" "-qm" "one")
+  (git "checkout" "-qb" "cfg")
+  (write-file (string-append work "/config/channels.scm")
+              ";; cfg branch\n(list (channel (name (quote extra)) (url \"file:///fixture/extra\")))\n")
+  (git "commit" "-qam" "two")
+  (git "checkout" "-q" "main")
+  (system* "git" "clone" "-q" "--bare" work bare)
+
+  (define (fresh-home)
+    (when (file-exists? home) (delete-tree home))
+    (mkdir-p home))
+  (define* (run args #:key (input "") (path #f))
+    (with-env `(("HOME" . ,home)
+                ("PATH" . ,(if path
+                               (string-append path ":" (getenv "PATH"))
+                               (getenv "PATH"))))
+      (lambda ()
+        (quietly (lambda ()
+                   (channel-utils "channel-utils.sh" args #:root root
+                                  #:input (open-input-string input)))))))
+  (define (expect frozen) (fill frozen "@HOME@" home "@DIR@" dir))
+
+  ;; (a) setup-default
+  (fresh-home)
+  (let ((result (run '("setup-default"))))
+    (check-equal "(a) setup-default: exit status" (car result) 0)
+    (check-equal "(a) setup-default: output equals the bash"
+                 (cdr result) (expect cu-frozen-setup-default))
+    (check-equal "(a) channels.scm byte-identical to the bash's"
+                 (file-text channels) cu-frozen-setup-default-file)
+    (check "(a) channels.scm reads as exactly one datum"
+           (call-with-input-file channels
+             (lambda (port)
+               (let* ((datum (read port)) (next (read port)))
+                 (and (pair? datum) (eof-object? next)))))))
+
+  ;; (b) status, with a channels.scm (still there from (a)) and without
+  (let ((result (run '("status"))))
+    (check-equal "(b) status with channels.scm: output equals the bash"
+                 (cdr result) (expect cu-frozen-status-file))
+    (check-equal "(b) status with channels.scm: exit status" (car result) 0))
+  (fresh-home)
+  (let ((result (run '("status"))))
+    (check-equal "(b) status without channels.scm: output equals the bash"
+                 (cdr result) (expect cu-frozen-status-none))
+    (check-equal "(b) status without channels.scm: exit status" (car result) 0))
+
+  ;; (c) download from the local bare repository
+  (let ((url (string-append "file://" bare)))
+    (fresh-home)
+    (let ((result (run (list "download" url "cfg" "config/"))))
+      (check-equal "(c) download branch cfg, path config/: exit status" (car result) 0)
+      (check-equal "(c) download branch cfg, path config/: output equals the bash"
+                   (cdr result) (expect cu-frozen-download-branch-path))
+      (check-equal "(c) ... the file written equals the bash's"
+                   (file-text channels) cu-frozen-download-branch-path-file))
+    (fresh-home)
+    (let ((result (run (list "download" url))))
+      (check-equal "(c) download, defaults (falls back to ./channels.scm): exit status"
+                   (car result) 0)
+      (check-equal "(c) download, defaults: output equals the bash"
+                   (cdr result) (expect cu-frozen-download-default))
+      (check-equal "(c) ... the file written equals the bash's"
+                   (file-text channels) cu-frozen-download-default-file))
+    (fresh-home)
+    (let ((result (run (list "download" (string-append "file://" dir "/nonexistent.git")))))
+      (check-equal "(c) bad URL: exit status 1" (car result) 1)
+      (check-equal "(c) bad URL: output equals the bash"
+                   (cdr result) (expect cu-frozen-download-bad-url))
+      (check "(c) bad URL: no channels.scm written" (not (file-exists? channels))))
+    (let ((result (run '("download"))))
+      (check-equal "(c) download without a URL: exit status 1" (car result) 1)
+      (check-equal "(c) download without a URL: output equals the bash"
+                   (cdr result) cu-frozen-download-no-url))
+    (check-equal "(c) the temporary clones under ROOT/tmp are removed"
+                 (scandir (string-append root "/tmp")
+                          (lambda (n) (not (member n '("." "..")))))
+                 '()))
+
+  ;; (d) validate
+  (fresh-home)
+  (let ((result (run '("validate"))))
+    (check-equal "(d) validate without channels.scm: exit status" (car result) 0)
+    (check-equal "(d) validate without channels.scm: output equals the bash"
+                 (cdr result) (expect cu-frozen-validate-none)))
+  (write-file channels cu-frozen-setup-default-file)
+  (let ((result (run '("validate") #:path guix-ok)))
+    (check-equal "(d) validate, guix succeeds: exit status" (car result) 0)
+    (check-equal "(d) validate, guix succeeds: output equals the bash"
+                 (cdr result) (expect cu-frozen-validate-ok)))
+  (let ((result (run '("validate") #:path guix-fails)))
+    (check-equal "(d) validate, guix fails: exit status" (car result) 0)
+    (check-equal "(d) validate, guix fails: output equals the bash"
+                 (cdr result) (expect cu-frozen-validate-fails)))
+
+  ;; (e) interactive
+  (fresh-home)
+  (let ((result (run '("interactive") #:input "1\n")))
+    (check-equal "(e) interactive, option 1: exit status" (car result) 0)
+    (check-equal "(e) interactive, option 1: output equals the bash"
+                 (cdr result) (expect cu-frozen-interactive-1))
+    (check-equal "(e) interactive, option 1: writes the setup-default file"
+                 (file-text channels) cu-frozen-setup-default-file))
+  (let ((result (run '("interactive") #:input "3\n")))
+    (check-equal "(e) interactive, option 3: exit status" (car result) 0)
+    (check-equal "(e) interactive, option 3: output equals the bash"
+                 (cdr result) cu-frozen-interactive-3))
+  (let ((result (run '("interactive") #:input "9\n")))
+    (check-equal "(e) interactive, invalid option: exit status 1" (car result) 1)
+    (check-equal "(e) interactive, invalid option: output equals the bash"
+                 (cdr result) cu-frozen-interactive-9))
+  (let ((result (run '("interactive") #:input "")))
+    (check-equal "(e) interactive, end of input: exit status 1" (car result) 1)
+    (check-equal "(e) interactive, end of input: output equals the bash"
+                 (cdr result) cu-frozen-interactive-eof))
+
+  ;; (f) no argument, unknown subcommand
+  (let ((result (run '())))
+    (check-equal "(f) no argument: exit status 0" (car result) 0)
+    (check-equal "(f) no argument: help equals the bash"
+                 (cdr result) cu-frozen-help-no-argument))
+  (let ((result (run '("bogus"))))
+    (check-equal "(f) unknown subcommand: exit status 0" (car result) 0)
+    (check-equal "(f) unknown subcommand: help equals the bash"
+                 (cdr result) cu-frozen-help-unknown))
+  (delete-tree dir))
+
+;;; ---------------------------------------------------------------------------
+;;; 4. setup-config
+;;; ---------------------------------------------------------------------------
+
+(section "4. setup-config")
+
+(define sc-frozen-auto3 "\x1b[0;34m[INFO]\x1b[0m No model specified, attempting to auto-detect...
+\x1b[0;34m[INFO]\x1b[0m Detected Raspberry Pi model: PI3
+\x1b[0;34m[INFO]\x1b[0m Backing up existing config.txt to @ROOT@/boot/config.txt.backup.@TS@
+\x1b[0;34m[INFO]\x1b[0m Copying config for Raspberry Pi PI3...
+\x1b[0;32m[SUCCESS]\x1b[0m Config.txt updated for Raspberry Pi PI3
+\x1b[0;34m[INFO]\x1b[0m You may need to reboot for changes to take effect
+")
+(define sc-frozen-auto4 "\x1b[0;34m[INFO]\x1b[0m No model specified, attempting to auto-detect...
+\x1b[0;34m[INFO]\x1b[0m Detected Raspberry Pi model: PI4
+\x1b[0;34m[INFO]\x1b[0m Backing up existing config.txt to @ROOT@/boot/config.txt.backup.@TS@
+\x1b[0;34m[INFO]\x1b[0m Copying config for Raspberry Pi PI4...
+\x1b[0;32m[SUCCESS]\x1b[0m Config.txt updated for Raspberry Pi PI4
+\x1b[0;34m[INFO]\x1b[0m You may need to reboot for changes to take effect
+")
+(define sc-frozen-auto5 "\x1b[0;34m[INFO]\x1b[0m No model specified, attempting to auto-detect...
+\x1b[0;34m[INFO]\x1b[0m Detected Raspberry Pi model: PI5
+\x1b[0;34m[INFO]\x1b[0m Backing up existing config.txt to @ROOT@/boot/config.txt.backup.@TS@
+\x1b[0;34m[INFO]\x1b[0m Copying config for Raspberry Pi PI5...
+\x1b[0;32m[SUCCESS]\x1b[0m Config.txt updated for Raspberry Pi PI5
+\x1b[0;34m[INFO]\x1b[0m You may need to reboot for changes to take effect
+")
+(define sc-frozen-explicit-pi4 "\x1b[0;34m[INFO]\x1b[0m Backing up existing config.txt to @ROOT@/boot/config.txt.backup.@TS@
+\x1b[0;34m[INFO]\x1b[0m Copying config for Raspberry Pi PI4...
+\x1b[0;32m[SUCCESS]\x1b[0m Config.txt updated for Raspberry Pi PI4
+\x1b[0;34m[INFO]\x1b[0m You may need to reboot for changes to take effect
+")
+(define sc-frozen-invalid "\x1b[0;31m[ERROR]\x1b[0m Invalid model: pi7
+Usage: setup-config.sh [pi3|pi4|pi5]
+
+This script copies the appropriate config.txt template for your Raspberry Pi model.
+
+Arguments:
+  pi3    - Raspberry Pi 3 (BCM2837, 1GB RAM)
+  pi4    - Raspberry Pi 4 (BCM2711, 2GB/4GB/8GB RAM)
+  pi5    - Raspberry Pi 5 (BCM2712, 4GB/8GB RAM)
+
+Examples:
+  setup-config.sh pi4    # Setup for Raspberry Pi 4
+  setup-config.sh pi5    # Setup for Raspberry Pi 5
+")
+(define sc-frozen-unknown "\x1b[0;34m[INFO]\x1b[0m No model specified, attempting to auto-detect...
+\x1b[1;33m[WARNING]\x1b[0m Could not auto-detect Raspberry Pi model
+
+Usage: setup-config.sh [pi3|pi4|pi5]
+
+This script copies the appropriate config.txt template for your Raspberry Pi model.
+
+Arguments:
+  pi3    - Raspberry Pi 3 (BCM2837, 1GB RAM)
+  pi4    - Raspberry Pi 4 (BCM2711, 2GB/4GB/8GB RAM)
+  pi5    - Raspberry Pi 5 (BCM2712, 4GB/8GB RAM)
+
+Examples:
+  setup-config.sh pi4    # Setup for Raspberry Pi 4
+  setup-config.sh pi5    # Setup for Raspberry Pi 5
+")
+(define sc-frozen-no-model-file "\x1b[0;34m[INFO]\x1b[0m No model specified, attempting to auto-detect...
+\x1b[1;33m[WARNING]\x1b[0m Could not auto-detect Raspberry Pi model
+
+Usage: setup-config.sh [pi3|pi4|pi5]
+
+This script copies the appropriate config.txt template for your Raspberry Pi model.
+
+Arguments:
+  pi3    - Raspberry Pi 3 (BCM2837, 1GB RAM)
+  pi4    - Raspberry Pi 4 (BCM2711, 2GB/4GB/8GB RAM)
+  pi5    - Raspberry Pi 5 (BCM2712, 4GB/8GB RAM)
+
+Examples:
+  setup-config.sh pi4    # Setup for Raspberry Pi 4
+  setup-config.sh pi5    # Setup for Raspberry Pi 5
+")
+(define sc-frozen-too-many "\x1b[0;31m[ERROR]\x1b[0m Too many arguments
+Usage: setup-config.sh [pi3|pi4|pi5]
+
+This script copies the appropriate config.txt template for your Raspberry Pi model.
+
+Arguments:
+  pi3    - Raspberry Pi 3 (BCM2837, 1GB RAM)
+  pi4    - Raspberry Pi 4 (BCM2711, 2GB/4GB/8GB RAM)
+  pi5    - Raspberry Pi 5 (BCM2712, 4GB/8GB RAM)
+
+Examples:
+  setup-config.sh pi4    # Setup for Raspberry Pi 4
+  setup-config.sh pi5    # Setup for Raspberry Pi 5
+")
+(define sc-frozen-help "Usage: setup-config.sh [pi3|pi4|pi5]
+
+This script copies the appropriate config.txt template for your Raspberry Pi model.
+
+Arguments:
+  pi3    - Raspberry Pi 3 (BCM2837, 1GB RAM)
+  pi4    - Raspberry Pi 4 (BCM2711, 2GB/4GB/8GB RAM)
+  pi5    - Raspberry Pi 5 (BCM2712, 4GB/8GB RAM)
+
+Examples:
+  setup-config.sh pi4    # Setup for Raspberry Pi 4
+  setup-config.sh pi5    # Setup for Raspberry Pi 5
+")
+(define sc-frozen-no-boot "\x1b[0;31m[ERROR]\x1b[0m Boot directory not found. Are you running this on a Raspberry Pi?
+")
+(define sc-frozen-no-backup "\x1b[0;34m[INFO]\x1b[0m Copying config for Raspberry Pi PI5...
+\x1b[0;32m[SUCCESS]\x1b[0m Config.txt updated for Raspberry Pi PI5
+\x1b[0;34m[INFO]\x1b[0m You may need to reboot for changes to take effect
+")
+
+(define templates-dir (repo "raspberry-pi/postinstall/templates"))
+(define timestamp-rx "[0-9]{8}_[0-9]{6}")
+
+(let* ((root (make-temp-dir))
+       (boot (string-append root "/boot"))
+       (config (string-append boot "/config.txt"))
+       (model-file (string-append root "/proc/device-tree/model")))
+  (define (fresh-root model)
+    (delete-tree root)
+    (mkdir-p boot)
+    (mkdir-p (dirname model-file))
+    (write-file config "old config\n")
+    (when model (write-file model-file model)))
+  (define (run . args)
+    (let ((result (quietly (lambda ()
+                             (setup-config "setup-config.sh" args #:root root
+                                           #:script-dir templates-dir)))))
+      (cons (car result)
+            (regexp-substitute/global #f timestamp-rx (cdr result) 'pre "@TS@" 'post))))
+  (define (expect frozen) (fill frozen "@ROOT@" root))
+  (define (backups)
+    (filter (lambda (n) (string-match (string-append "^config\\.txt\\.backup\\."
+                                                     timestamp-rx "$")
+                                      n))
+            (or (scandir boot) '())))
+
+  (for-each
+   (lambda (n frozen)
+     (let ((label (format #f "auto-detect Raspberry Pi ~a" n)))
+       (fresh-root (format #f "Raspberry Pi ~a Model B Rev 1.2\x00" n))
+       (let ((result (run)))
+         (check-equal (string-append label ": exit status") (car result) 0)
+         (check-equal (string-append label ": output equals the bash")
+                      (cdr result) (expect frozen))
+         (check-equal (string-append label ": the old config.txt is backed up")
+                      (map (lambda (b) (file-text (string-append boot "/" b))) (backups))
+                      '("old config\n"))
+         (check-equal (string-append label ": config.txt equals the template")
+                      (file-text config)
+                      (file-text (format #f "~a/config-pi~a.txt" templates-dir n))))))
+   '(3 4 5)
+   (list sc-frozen-auto3 sc-frozen-auto4 sc-frozen-auto5))
+
+  (fresh-root #f)
+  (let ((result (run "pi4")))
+    (check-equal "explicit pi4: exit status" (car result) 0)
+    (check-equal "explicit pi4: output equals the bash"
+                 (cdr result) (expect sc-frozen-explicit-pi4))
+    (check-equal "explicit pi4: config.txt equals the template"
+                 (file-text config) (file-text (string-append templates-dir "/config-pi4.txt"))))
+
+  (for-each
+   (lambda (label model args status frozen)
+     (fresh-root model)
+     (let ((result (apply run args)))
+       (check-equal (string-append label ": exit status") (car result) status)
+       (check-equal (string-append label ": output equals the bash")
+                    (cdr result) (expect frozen))
+       (check-equal (string-append label ": config.txt untouched")
+                    (file-text config) "old config\n")))
+   '("invalid model pi7" "unknown detected model" "no model file"
+     "too many arguments" "--help")
+   (list #f "Banana Pi M5\x00" #f #f #f)
+   '(("pi7") () () ("pi4" "pi5") ("--help"))
+   '(1 1 1 1 0)
+   (list sc-frozen-invalid sc-frozen-unknown sc-frozen-no-model-file
+         sc-frozen-too-many sc-frozen-help))
+
+  (fresh-root #f)
+  (delete-tree boot)
+  (let ((result (run "pi3")))
+    (check-equal "no /boot: exit status 1" (car result) 1)
+    (check-equal "no /boot: output equals the bash" (cdr result) (expect sc-frozen-no-boot)))
+
+  (fresh-root #f)
+  (delete-file config)
+  (let ((result (run "pi5")))
+    (check-equal "no existing config.txt: exit status" (car result) 0)
+    (check-equal "no existing config.txt: output equals the bash (no backup line)"
+                 (cdr result) (expect sc-frozen-no-backup))
+    (check-equal "no existing config.txt: no backup made" (backups) '()))
+  (delete-tree root))
+
+;;; ---------------------------------------------------------------------------
+;;; 5. Shebang and mode
+;;; ---------------------------------------------------------------------------
+
+(section "5. Shebang and mode")
+
+(define (first-lines path n)
+  (call-with-input-file path
+    (lambda (port) (map (lambda (_) (read-line port)) (iota n)))))
+
+(let ((want (first-lines (repo "framework/postinstall/customize.scm") 3))
+      (git? (in-git-checkout?)))
+  (for-each
+   (lambda (file)
+     (check-equal (string-append file ": first three lines equal customize.scm's")
+                  (first-lines (repo file) 3) want)
+     (if git?
+         (let ((entry (with-cwd repository-root
+                        (lambda () (car (command-output "git" "ls-files" "-s" file))))))
+           (check (string-append file ": git mode 100755")
+                  (string-prefix? "100755 " entry)
+                  (format #f "git ls-files -s: ~s" entry)))
+         (format #t "  [SKIP] ~a: git mode (not in a git checkout)\n" file)))
+   tool-files))
+
+;;; ---------------------------------------------------------------------------
+;;; 6. No bash left
+;;; ---------------------------------------------------------------------------
+
+(section "6. No bash left")
+
+;;; Ways a Guile file could hand work to a shell: running bash or sh by
+;;; name, `sh -c', `system' with a command string, or the popen procedures
+;;; that go through /bin/sh (open-pipe, open-input-pipe, open-output-pipe).
+(define shell-call-patterns
+  '("\"bash\"" "\"sh\"" "\"-c\"" "sh -c" "\\(system \"" "\\(system [a-z]"
+    "\\(open-pipe " "open-input-pipe" "open-output-pipe" "/bin/sh"))
+
+(for-each
+ (lambda (file)
+   (let* ((text (file-text (repo file)))
+          (hits (filter (lambda (rx) (string-match rx text)) shell-call-patterns)))
+     (check (string-append file ": no call to bash, sh -c or system with a shell string")
+            (null? hits)
+            (format #f "matched ~s" hits))))
+ tool-files)
+
+(if (in-git-checkout?)
+    (check-equal "git ls-files lists none of the deleted bash files"
+                 (with-cwd repository-root
+                   (lambda ()
+                     (command-output "git" "ls-files" "lib/clean-install.sh"
+                                     "lib/verify-postinstall.sh" "lib/channel-utils.sh"
+                                     "raspberry-pi/postinstall/templates/*.sh")))
+                 (cons "" 0))
+    (display "  [SKIP] git ls-files check (not in a git checkout)\n"))
+
+;;; ---------------------------------------------------------------------------
+;;; 7. Manifest coverage
+;;; ---------------------------------------------------------------------------
+
+(section "7. Manifest coverage")
+
+(define (tree-files)
+  "Files of the working tree: from git (tracked plus untracked, not ignored)
+when in a checkout, otherwise everything outside .git and .claude."
+  (if (in-git-checkout?)
+      (with-cwd repository-root
+        (lambda ()
+          (filter (lambda (f) (and (not (string-null? f))
+                                   (file-exists? (repo f))))
+                  (string-split
+                   (car (command-output "git" "ls-files" "--cached" "--others"
+                                        "--exclude-standard"))
+                   #\newline))))
+      (let ((prefix (+ 1 (string-length repository-root))))
+        (file-system-fold
+         (lambda (path stat result)
+           (not (member (basename path) '(".git" ".claude"))))
+         (lambda (path stat result) (cons (substring path prefix) result))
+         (lambda (path stat result) result)
+         (lambda (path stat result) result)
+         (lambda (path stat result) result)
+         (lambda (path stat errno result) result)
+         '()
+         repository-root))))
+
+(let ((copy (make-temp-dir)))
+  (for-each (lambda (f)
+              (let ((to (string-append copy "/" f))
+                    (info (lstat (repo f))))
+                (when (eq? (stat:type info) 'regular)
+                  (mkdir-p (dirname to))
+                  (copy-file (repo f) to)
+                  (chmod to (stat:perms info)))))
+            (tree-files))
+  (let* ((run (with-cwd copy (lambda () (command-output "./update-manifest.sh"))))
+         (manifest (file-text (string-append copy "/SOURCE_MANIFEST.txt")))
+         (listed? (lambda (f) (string-match (string-append "  " (regexp-quote f) "\n")
+                                            manifest))))
+    (check-equal "update-manifest.sh exits 0 in a copy of the tree" (cdr run) 0)
+    (check "the manifest lists lib/clean-install.scm"
+           (listed? "lib/clean-install.scm"))
+    (check "the manifest does not list lib/clean-install.sh"
+           (not (listed? "lib/clean-install.sh"))))
+  (delete-tree copy))
+
+;;; ---------------------------------------------------------------------------
+;;; 8. Bootstrap delivery
+;;; ---------------------------------------------------------------------------
+
+(section "8. Bootstrap delivery")
+
+(let* ((text (file-text (repo "lib/bootstrap-installer.sh")))
+       (block (string-match "CRITICAL_SCRIPTS=\\(([^)]*)\\)" text))
+       (entries (if block
+                    (map (lambda (m) (match:substring m 1))
+                         (list-matches "\"([^\"]+)\"" (match:substring block 1)))
+                    '())))
+  (check "CRITICAL_SCRIPTS is found" block)
+  (check "CRITICAL_SCRIPTS names lib/clean-install.scm"
+         (member "lib/clean-install.scm" entries) (format #f "entries: ~s" entries))
+  (check "CRITICAL_SCRIPTS no longer names lib/clean-install.sh"
+         (not (member "lib/clean-install.sh" entries)))
+  (for-each (lambda (entry)
+              (check (string-append "CRITICAL_SCRIPTS entry exists: " entry)
+                     (file-exists? (repo entry))))
+            entries))
+
+;;; ---------------------------------------------------------------------------
+
+(format #t "\n~a checks, ~a failed\n" *checks* *failures*)
+(exit (if (zero? *failures*) 0 1))

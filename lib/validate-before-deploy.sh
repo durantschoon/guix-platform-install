@@ -249,19 +249,19 @@ check_shebangs() {
         investigate-kernel-location.sh \
         fix_guix_cursor.sh \
         lib/bootstrap-installer.sh \
-        lib/clean-install.sh \
+        lib/clean-install.scm \
         lib/recovery-complete-install.sh \
         lib/verify-guix-install.sh \
-        lib/verify-postinstall.sh \
+        lib/verify-postinstall.scm \
         lib/fix-iso-artifacts.sh \
         lib/enforce-guix-filesystem-invariants.sh \
-        lib/channel-utils.sh \
+        lib/channel-utils.scm \
         postinstall/lib.scm \
         postinstall/recipes/add/*.scm \
         postinstall/recipes/add/*/*.scm \
         */install/*.sh \
         */postinstall/customize.scm \
-        */postinstall/templates/*.sh
+        */postinstall/templates/*.scm
     do
         for f in $pattern; do
             [[ -f "$f" ]] && targets+=("$f")

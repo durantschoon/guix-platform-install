@@ -1,0 +1,84 @@
+clean-install.scm -- purpose and design notes
+=============================================
+
+What it is for
+--------------
+
+Run on the Guix ISO between two install attempts.  A failed or abandoned run
+of the installer leaves files behind (the generated /mnt/etc/config.scm, the
+nonguix /tmp/channels.scm, the downloaded bootstrap script, the compiled
+run-remote-steps binary, the install log).  A fresh run that finds them can
+pick up stale state, so this tool removes exactly those files and nothing
+else: no partitions, nothing under /mnt/gnu/store, nothing under /mnt/boot.
+
+lib/bootstrap-installer.sh copies it to /root/clean-install.scm (its
+CRITICAL_SCRIPTS list) so it is at hand on the ISO after a failure.
+
+It is a line-for-line port of the bash lib/clean-install.sh it replaced: the
+same banner, prompt, file list, order, output lines and exit statuses.
+
+Flow
+----
+
+clean-install-groups
+  The eight files, in the bash order, under the four headings the bash
+  printed.  Kept as data so the removal loop and the headings cannot drift
+  apart.  Absolute paths; every one is prefixed with ROOT when touched.
+
+clean-install-banner / clean-install-next-steps
+  The bash echo lines, verbatim.  The banner names the real paths (not
+  ROOT-prefixed) because it describes what the tool does on the ISO.
+  The "Next steps" text still tells the user to download and run
+  bootstrap-installer.sh with bash: that file still exists and is still the
+  entry point.
+
+regular-file?
+  bash `[ -f FILE ]': follows symlinks, true only for a regular file.
+
+read-reply
+  The bash used `read -p ... -r </dev/tty' with no variable name, so the
+  answer lands in REPLY untrimmed and without backslash processing.  At end
+  of input `read' fails and `set -e' ends the script with status 1 before
+  anything is removed; read-reply returns #f for that case.
+
+confirmed?
+  The bash lowercased REPLY and matched ^(y|yes)$.
+
+remove-if-exists
+  Delete the file if it is a regular file and print [REMOVED], else print
+  [NOT FOUND].  Returns which, so the summary can count.
+
+clean-install (#:root, #:input)
+  The whole script.  ROOT (default "", the real filesystem) prefixes every
+  path removed; the tests point it at a temporary directory.  INPUT is the
+  port the answer is read from; #f (the default, what main passes) opens
+  /dev/tty as the bash did, so piping something into the tool does not
+  answer the question (CLAUDE.md, "Reading User Input").  The prompt goes to
+  stderr and only when the input is a terminal, which is what bash's
+  `read -p' does.  Returns the exit status instead of exiting, so the tests
+  can call it.
+
+main and the guard
+  Same guard as framework/postinstall/customize.scm: main runs only when the
+  file is executed, not when it is loaded (the tests load it).
+
+Deliberate deviations from the bash
+-----------------------------------
+
+- /dev/tty is not ROOT-prefixed.  It is the terminal, not a file the tool
+  edits; tests pass a string port through #:input instead.
+- The bash never named clean-install.sh as a file it delivers or removes, so
+  the rename to clean-install.scm changes no output line here.  The rename
+  shows up in lib/bootstrap-installer.sh (CRITICAL_SCRIPTS) and
+  update-manifest.sh.
+- If /dev/tty cannot be opened, bash printed its own redirection error and
+  exited 1; this prints "/dev/tty: <reason>" on stderr and exits 1.
+
+Shebang
+-------
+
+The three-line meta-switch form (guile \ / --no-auto-compile -s / !#), as in
+customize.scm.  The one-line form hands Guile "--no-auto-compile -s" as a
+single argument and fails.  The path /run/current-system/profile/bin/guile is
+assumed to exist on the ISO and on installed systems (guile is in
+%base-packages); it is not measured by the tests.
