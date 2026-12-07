@@ -52,8 +52,8 @@ hash=$(shasum -a 256 lib/clean-install.scm | awk '{print $1}')
 echo "$hash  lib/clean-install.scm" >> "$MANIFEST_FILE"
 
 # Verification script (diagnostic tool)
-hash=$(shasum -a 256 lib/verify-guix-install.sh | awk '{print $1}')
-echo "$hash  lib/verify-guix-install.sh" >> "$MANIFEST_FILE"
+hash=$(shasum -a 256 lib/verify-guix-install.scm | awk '{print $1}')
+echo "$hash  lib/verify-guix-install.scm" >> "$MANIFEST_FILE"
 
 # Recovery script (installation recovery tool)
 if [ -f lib/recovery-complete-install.sh ]; then

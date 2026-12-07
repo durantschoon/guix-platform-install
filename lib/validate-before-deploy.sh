@@ -253,7 +253,7 @@ check_shebangs() {
         lib/bootstrap-installer.scm \
         lib/clean-install.scm \
         lib/recovery-complete-install.sh \
-        lib/verify-guix-install.sh \
+        lib/verify-guix-install.scm \
         lib/verify-postinstall.scm \
         lib/fix-iso-artifacts.sh \
         lib/enforce-guix-filesystem-invariants.sh \

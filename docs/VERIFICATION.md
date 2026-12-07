@@ -1,6 +1,6 @@
 # Guix Installation Verification
 
-The `verify-guix-install.sh` script helps diagnose and prevent Guix installation issues.
+The `verify-guix-install.scm` script (Guile) helps diagnose and prevent Guix installation issues.
 
 ## Purpose
 
@@ -38,10 +38,10 @@ This script verifies that all critical components of a Guix installation are pre
 
 ```bash
 # After running installation, before rebooting
-./verify-guix-install.sh
+/root/verify-guix-install.scm
 
 # For maximum verbosity (shows debug output):
-VERBOSE=1 ./verify-guix-install.sh
+VERBOSE=1 /root/verify-guix-install.scm
 
 # Should show:
 # ========================================
@@ -52,7 +52,7 @@ VERBOSE=1 ./verify-guix-install.sh
 **If verification fails:**
 - DO NOT REBOOT
 - Review error messages
-- Run with verbose output for more details: `VERBOSE=1 ./verify-guix-install.sh`
+- Run with verbose output for more details: `VERBOSE=1 /root/verify-guix-install.scm`
 - Re-run `guix system init /mnt/etc/config.scm /mnt`
 - Run verification again
 
@@ -197,10 +197,11 @@ The verification script is automatically:
 - **Called** by the installer after system init completes
 - **Available** in installed system for future use
 
-You can also run it manually at any time from the repository:
+You can also run it manually at any time from the repository (it runs
+directly through its Guile shebang):
 
 ```bash
-./verify-guix-install.sh
+./lib/verify-guix-install.scm
 ```
 
 ## Troubleshooting
@@ -209,9 +210,9 @@ You can also run it manually at any time from the repository:
 
 ```bash
 # Download from repository
-curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/verify-guix-install.sh -o /tmp/verify.sh
-chmod +x /tmp/verify.sh
-sudo /tmp/verify.sh
+curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/verify-guix-install.scm -o /tmp/verify-guix-install.scm
+chmod +x /tmp/verify-guix-install.scm
+sudo /tmp/verify-guix-install.scm
 ```
 
 ### Script shows wrong context
@@ -224,10 +225,10 @@ The script auto-detects whether it's running from ISO or installed system:
 
 ```bash
 # Make sure it's executable
-chmod +x verify-guix-install.sh
+chmod +x verify-guix-install.scm
 
-# Or run with bash explicitly
-bash verify-guix-install.sh
+# Or run it with guile explicitly
+guile --no-auto-compile -s verify-guix-install.scm
 ```
 
 ## See Also

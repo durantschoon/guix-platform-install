@@ -1307,3 +1307,78 @@ func TestChannelIntroductionsMatchGuile(t *testing.T) {
 		t.Errorf("guile channels lack the guix introduction %q: %v", wantGuix, guileIntros)
 	}
 }
+
+// TestInstallVerificationScript_FirstCandidateIsScm reads the source of
+// InstallVerificationScript and checks that the first file it tries is the
+// Guile verification script, and that the file exists in the repository
+// (Go tests run in lib/, so it is ../lib/verify-guix-install.scm here).
+func TestInstallVerificationScript_FirstCandidateIsScm(t *testing.T) {
+	source, err := os.ReadFile("common.go")
+	if err != nil {
+		t.Fatalf("read common.go: %v", err)
+	}
+	text := string(source)
+	start := strings.Index(text, "func InstallVerificationScript() error {")
+	if start < 0 {
+		t.Fatal("InstallVerificationScript not found in common.go")
+	}
+	readFile := regexp.MustCompile(`os\.ReadFile\(("[^"]*"|[A-Za-z_][A-Za-z0-9_]*)\)`)
+	match := readFile.FindStringSubmatch(text[start:])
+	if match == nil {
+		t.Fatal("no os.ReadFile call in InstallVerificationScript")
+	}
+	const want = `"lib/verify-guix-install.scm"`
+	if match[1] != want {
+		t.Errorf("first source candidate is %s, want %s", match[1], want)
+	}
+	if _, err := os.Stat(filepath.Join("..", "lib", "verify-guix-install.scm")); err != nil {
+		t.Errorf("first source candidate does not exist: %v", err)
+	}
+	if verifyScriptRootPath != "/root/verify-guix-install.scm" {
+		t.Errorf("verifyScriptRootPath = %q, want /root/verify-guix-install.scm", verifyScriptRootPath)
+	}
+}
+
+// TestNoGoSourceNamesVerifyGuixInstallSh scans the Go source files under
+// lib/, cmd/, framework*/, cloudzy/ and the repository root for the old
+// bash script name, which no longer exists.
+func TestNoGoSourceNamesVerifyGuixInstallSh(t *testing.T) {
+	oldName := "verify-guix-install" + ".sh" // split so this file does not match
+	var goFiles []string
+	rootFiles, err := filepath.Glob(filepath.Join("..", "*.go"))
+	if err != nil {
+		t.Fatalf("glob repository root: %v", err)
+	}
+	goFiles = append(goFiles, rootFiles...)
+	dirs, err := filepath.Glob(filepath.Join("..", "framework*"))
+	if err != nil {
+		t.Fatalf("glob framework dirs: %v", err)
+	}
+	dirs = append(dirs, filepath.Join("..", "lib"), filepath.Join("..", "cmd"), filepath.Join("..", "cloudzy"))
+	for _, dir := range dirs {
+		err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() && strings.HasSuffix(path, ".go") {
+				goFiles = append(goFiles, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+	if len(goFiles) < 10 {
+		t.Fatalf("found only %d Go files; the scan is not looking where it should", len(goFiles))
+	}
+	for _, path := range goFiles {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if strings.Contains(string(content), oldName) {
+			t.Errorf("%s still names %s", path, oldName)
+		}
+	}
+}

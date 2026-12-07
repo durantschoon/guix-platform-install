@@ -164,6 +164,20 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # The installation check (lib/verify-guix-install.scm). Offline: a fake
+    # tree under a temporary prefix, shimmed mountpoint, blkid, df and ls;
+    # the expected outputs are the replaced bash's, frozen. Placed before
+    # the GIPS suites so a GIPS failure (which exits) cannot skip it.
+    echo -e "${YELLOW}Testing Installation Verification...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s lib/tests/test-verify-guix-install.scm; then
+        echo -e "${GREEN}[OK] Installation verification tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Installation verification tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # GIPS (GNU Guix IPFS Substitutes) tests.
     if [ -f "postinstall/recipes/add/gips.scm" ]; then
         echo -e "${YELLOW}Testing GIPS Post-Install Recipe...${NC}"

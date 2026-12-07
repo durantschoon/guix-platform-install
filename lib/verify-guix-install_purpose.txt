@@ -1,0 +1,130 @@
+verify-guix-install.scm -- purpose and design notes
+===================================================
+
+What it is for
+--------------
+
+Checks that a Guix installation has what it needs to boot: kernel, initrd,
+GRUB config, EFI files, /etc/config.scm, user accounts, a populated store,
+the GUIX_ROOT and EFI labels and free disk space.  It prints [OK], [WARN]
+and [ERROR] lines and a summary, and exits 0 (no errors; warnings allowed)
+or 1 (errors: do not reboot).
+
+It runs in two places:
+
+- On the Guix ISO, after `guix system init`: the installer copies it to
+  /root/verify-guix-install.scm (lib/common.go InstallVerificationScript),
+  and RunComprehensiveVerification, cmd/recovery and
+  lib/recovery-complete-install.sh run it from there.  It checks /mnt.
+- On the installed system: the same file is installed as
+  /usr/local/bin/verify-guix-install (no extension), so
+  `sudo verify-guix-install` works.  It checks /.
+
+The bootstrap installer delivers lib/verify-guix-install.scm to /root (its
+critical-scripts list).  Every caller runs it directly, by its shebang; none
+runs it through bash.
+
+It is a line-for-line port of the bash lib/verify-guix-install.sh it
+replaced.  Its stdout, stderr and exit status are the bash's, byte for byte,
+quirks included; lib/tests/test-verify-guix-install.scm holds the bash's
+own output on 29 fixtures, frozen, and compares.
+
+Flow
+----
+
+Colour variables (red, green, yellow, blue, no-colour)
+  The bash's literal backslash strings ("\033[0;31m").  They pass through
+  echo-e-expand like the bash's `echo -e', which is what turns them into
+  escape characters.  Kept as backslash text so a message containing a
+  backslash escape is expanded exactly as the bash expanded it.
+
+Shell-equivalent helpers
+  Each stands for one shell construct the bash used, named in its
+  docstring: [ -f ], [ -d ], [ -e ], $( ) newline trimming, head -10,
+  tail -1, awk '{print $4}', sed 's/G//', the sed that takes the text
+  between the last two double quotes, tr for ASCII case, the two grep -E
+  patterns, word splitting, `[ X -gt N ]' integer parsing and echo -e.
+  The grep and sed patterns are written as string operations instead of
+  Guile regexps: they are short, and this avoids any difference between
+  the regex engine and grep's byte-wise matching.
+
+capture / run-quietly / run-to-stderr / on-path?
+  External programs run by name through PATH with open-pipe* and system*,
+  never through a shell.  capture flushes both ports first, so the
+  program's output cannot overtake lines already printed.  The programs are
+  the bash's own: mountpoint, stat, bc, ls, blkid, df.
+
+verify-guix-install #:host-prefix
+  The whole check.  ROOT keeps the bash's meaning ("/mnt" or "").
+  host-prefix is a test-only string put in front of every absolute path the
+  check touches, so the tests can build a fake / in a temporary directory;
+  it is never part of ROOT or of the report's text.  Production leaves it
+  empty.  (Output of external programs, for example ls listing paths it
+  was given, does carry the prefix; the tests remove it.)
+
+Context detection
+  The bash's four-way if, unchanged, including the line 23 quirk below.
+
+detect-platform
+  framework-dual when any channels.scm is found or when the mounts file
+  mentions both GUIX_ROOT and /boot/efi; raspberry-pi from the devicetree
+  model; cloudzy from the DMI vendor (cloudzy, ovh, digitalocean, vultr);
+  framework otherwise.  GUIX_PLATFORM is not read (the bash did not).
+
+check-file / check-pattern
+  The bash's check_file and check_pattern: size through `stat -f%z' then
+  `stat -c%s', megabytes through bc (or "?" when bc is missing, which is
+  the usual case on the ISO).  On a missing critical file: the expected
+  path, a `ls -la' listing (10 lines) of its directory or parent, and the
+  `ls DIR/*.cfg | grep -i grub' look for a similar file.
+
+Sections, summary, exit status
+  The bash's echo lines in the bash's order.  Summary: 0 with no errors
+  and no warnings, 0 with warnings only, 1 with errors (with the "Common
+  fixes" lines, which name a channels file for the framework platforms).
+
+main and the main guard
+  Run the check and exit with its status, only when the file is run as a
+  script, so the tests can load it without running it.
+
+Omitted from the port
+---------------------
+
+check_dir: defined in the bash but never called.
+
+Quirks kept as-is (the port must not change behaviour)
+------------------------------------------------------
+
+- Context, bash line 23 (`elif [ -d /boot/grub ] && [ -d /etc/config.scm ]'):
+  config.scm is a file, so this branch is never taken on a real system.
+  The fallthrough usually reaches the same ROOT="", but when /mnt is mounted
+  with a boot directory and no etc, it checks /mnt instead of /.
+- "~/channels.scm" is quoted in the platform and channel checks, so it
+  names a directory literally called ~ under the current directory, not the
+  home directory.  Only the "Common fixes" check (unquoted) uses $HOME.
+- Users are found with grep -E ':/home/.*:(bash|sh)', which needs a login
+  shell field that starts with bash or sh.  Guix writes a full path
+  (/run/current-system/profile/bin/bash), so on a real Guix system no user
+  is found and the check warns "No regular user accounts found".
+- The user list is word-split, so a user name with a space is two names.
+- Kernel arguments, hostname and timezone are read with grep on the first
+  matching line, not by parsing Scheme: a commented-out line counts, and
+  the "replaces %default-kernel-arguments" warning only sees that one line.
+- The VFS check matches "ro" anywhere inside an options string (so
+  "errors=remount-ro" counts).
+- `ls DIR/*.cfg | grep -i grub' matches "grub" anywhere in the path, and
+  the directory checked for grub.cfg is itself called grub, so any .cfg in
+  /boot/grub is reported as a similar file.
+- Messages pass through echo -e, so a backslash in a hostname, kernel
+  argument line or user name is interpreted as an escape.
+- A non-integer df figure prints a "[: X: integer expression expected"
+  line on stderr and then the low-disk warning (bash prints the same text
+  prefixed with its script name and line number).
+
+Known differences in edge cases nobody has hit
+----------------------------------------------
+
+- Text is read as UTF-8 (invalid bytes substituted); grep treated a file
+  with NUL or invalid bytes as binary and printed no matching lines.
+- \x escapes above 0x7f in echo -e text are written as UTF-8 characters,
+  not single bytes.

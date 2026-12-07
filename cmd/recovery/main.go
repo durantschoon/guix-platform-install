@@ -501,7 +501,7 @@ func runFinalVerification(retryCount int) error {
 	}
 
 	// Run comprehensive verification script if available
-	verifyScript := "/root/verify-guix-install.sh"
+	verifyScript := "/root/verify-guix-install.scm"
 	if _, err := os.Stat(verifyScript); err == nil {
 		fmt.Println("Running comprehensive verification script...")
 		cmd := exec.Command(verifyScript)

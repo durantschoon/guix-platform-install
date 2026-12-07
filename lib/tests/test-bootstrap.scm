@@ -319,7 +319,7 @@ so the manifest entry, differ from the running file)."
                     scm-text)
                 #o755)
     (write-mode (at "lib/clean-install.scm") ";; fixture clean-install\n" #o644)
-    (write-mode (at "lib/verify-guix-install.sh") "#!/bin/sh\necho verify\n" #o755)
+    (write-mode (at "lib/verify-guix-install.scm") "#!/bin/sh\necho verify\n" #o755)
     (write-mode (at "tools/serve-logs.scm") ";; fixture serve-logs\n" #o644)
     (let ((h (lambda (p) (sha256 (at p)))))
       (write-file
@@ -333,7 +333,7 @@ so the manifest entry, differ from the running file)."
         (h "lib/bootstrap-installer.sh") "  lib/bootstrap-installer.sh\n"
         (h "lib/bootstrap-installer.scm") "  lib/bootstrap-installer.scm\n"
         (h "lib/clean-install.scm") "  lib/clean-install.scm\n"
-        (h "lib/verify-guix-install.sh") "  lib/verify-guix-install.sh\n"
+        (h "lib/verify-guix-install.scm") "  lib/verify-guix-install.scm\n"
         (h "tools/serve-logs.scm") "  tools/serve-logs.scm\n")))
     (when (eq? variant 'mismatch)
       (write-file (at "main.go") "package main\n\nfunc main() { panic(1) }\n"))
@@ -451,7 +451,7 @@ after the confirmation, when the user confirmed."
     (happy
      #:status 7
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -476,7 +476,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -504,7 +504,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -525,7 +525,7 @@ hash-to-words: executable
     (happy-zero
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -550,7 +550,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -578,7 +578,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -623,7 +623,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -677,7 +677,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -766,7 +766,7 @@ Error: Failed to download repository
     (no-gomod
      #:status 1
      #:ran #f
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
      #:font ""
@@ -790,7 +790,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -818,7 +818,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -827,7 +827,7 @@ Error: go.mod not found. This doesn't appear to be a Go module.
     (build-fail
      #:status 1
      #:ran #f
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -852,7 +852,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -880,7 +880,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -890,7 +890,7 @@ Error: Build failed
     (htw-fail
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
@@ -916,7 +916,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -938,7 +938,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -961,7 +961,7 @@ hash-to-words: missing
     (channels
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -989,7 +989,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1017,7 +1017,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1038,7 +1038,7 @@ hash-to-words: executable
     (env-platform
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1063,7 +1063,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1091,7 +1091,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1132,7 +1132,7 @@ Use GUIX_PLATFORM environment variable to set platform (cloudzy, framework, fram
     (font-0
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1159,7 +1159,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1187,7 +1187,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1208,7 +1208,7 @@ hash-to-words: executable
     (font-explicit
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1238,7 +1238,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1266,7 +1266,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1287,7 +1287,7 @@ hash-to-words: executable
     (font-unset
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1312,7 +1312,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1340,7 +1340,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1361,7 +1361,7 @@ hash-to-words: executable
     (font-1
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1391,7 +1391,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1419,7 +1419,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1440,7 +1440,7 @@ hash-to-words: executable
     (font-setfont-fails
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1470,7 +1470,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1498,7 +1498,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1519,7 +1519,7 @@ hash-to-words: executable
     (font-fallback
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1550,7 +1550,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1578,7 +1578,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1599,7 +1599,7 @@ hash-to-words: executable
     (font-choose
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1641,7 +1641,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1669,7 +1669,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1690,7 +1690,7 @@ hash-to-words: executable
     (font-keep
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1727,7 +1727,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1755,7 +1755,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1776,7 +1776,7 @@ hash-to-words: executable
     (font-large
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1808,7 +1808,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1836,7 +1836,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
@@ -1857,7 +1857,7 @@ hash-to-words: executable
     (font-nodir
      #:status 0
      #:ran #t
-     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.sh" "755"))
+     #:copies (("clean-install.scm" "755") ("serve-logs.scm" "755") ("verify-guix-install.scm" "755"))
      #:go "go build -o hash-to-words ./cmd/hash-to-words GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 go build -o run-remote-steps . GOCACHE=@ROOT@/tmp/go-cache GOTMPDIR=@ROOT@/tmp/go-tmp
 "
@@ -1886,7 +1886,7 @@ Verifying source file checksums...
 [OK] lib/bootstrap-installer.sh
 [OK] lib/bootstrap-installer.scm
 [OK] lib/clean-install.scm
-[OK] lib/verify-guix-install.sh
+[OK] lib/verify-guix-install.scm
 [OK] tools/serve-logs.scm
 
 All source files verified!
@@ -1914,7 +1914,7 @@ from the repository documentation or a trusted source.
 
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
-[OK] Copied verify-guix-install.sh to /root/
+[OK] Copied verify-guix-install.scm to /root/
 [WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 

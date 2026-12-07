@@ -47,7 +47,7 @@
 ;;; Copied to /root for manual recovery, in this order.
 (define critical-scripts
   '("lib/clean-install.scm"
-    "lib/verify-guix-install.sh"
+    "lib/verify-guix-install.scm"
     "lib/recovery-complete-install.sh"
     "tools/serve-logs.scm"))
 

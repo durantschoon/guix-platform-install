@@ -2650,6 +2650,10 @@ func RunGuixSystemInit(platform string) error {
 	return nil
 }
 
+// verifyScriptRootPath is where the verification script is copied on the
+// ISO, for the recovery tool and RunComprehensiveVerification to run.
+const verifyScriptRootPath = "/root/verify-guix-install.scm"
+
 // InstallVerificationScript installs the verification script to the target system
 func InstallVerificationScript() error {
 	PrintSectionHeader("Installing Verification Script")
@@ -2659,17 +2663,17 @@ func InstallVerificationScript() error {
 	var err error
 	
 	// Try lib directory first (when running from repo root - most common case)
-	scriptContent, err = os.ReadFile("lib/verify-guix-install.sh")
+	scriptContent, err = os.ReadFile("lib/verify-guix-install.scm")
 	if err != nil {
 		// Try current directory (when running from lib/ directory)
-		scriptContent, err = os.ReadFile("verify-guix-install.sh")
+		scriptContent, err = os.ReadFile("verify-guix-install.scm")
 	}
 	if err != nil {
 		// Try absolute path (when script was already copied to /root/)
-		scriptContent, err = os.ReadFile("/root/verify-guix-install.sh")
+		scriptContent, err = os.ReadFile(verifyScriptRootPath)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to find verify-guix-install.sh in lib/, current dir, or /root/: %w", err)
+		return fmt.Errorf("failed to find verify-guix-install.scm in lib/, current dir, or /root/: %w", err)
 	}
 
 	// Install to /mnt/usr/local/bin/ (for use after boot)
@@ -2687,7 +2691,7 @@ func InstallVerificationScript() error {
 	fmt.Println("     Run anytime with: sudo verify-guix-install")
 
 	// Also copy to /root/ (for use by recovery tool on ISO)
-	rootPath := "/root/verify-guix-install.sh"
+	rootPath := verifyScriptRootPath
 	if err := os.WriteFile(rootPath, scriptContent, 0755); err != nil {
 		return fmt.Errorf("failed to write %s: %w", rootPath, err)
 	}
@@ -2833,7 +2837,7 @@ func RunComprehensiveVerification(recoveryScriptPath string) error {
 	}
 
 	// Try to run the comprehensive verification script
-	verifyScript := "/root/verify-guix-install.sh"
+	verifyScript := verifyScriptRootPath
 	if _, err := os.Stat(verifyScript); err != nil {
 		// Script not found, try to install it
 		fmt.Println("Verification script not found, installing it...")
@@ -2854,7 +2858,7 @@ func RunComprehensiveVerification(recoveryScriptPath string) error {
 	}
 
 	// Run the comprehensive verification script
-	cmd := exec.Command("bash", verifyScript)
+	cmd := exec.Command(verifyScript)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -2881,7 +2885,7 @@ func RunComprehensiveVerification(recoveryScriptPath string) error {
 		fmt.Println("  1. Mount EFI: mkdir -p /mnt/boot/efi && mount LABEL=EFI /mnt/boot/efi")
 		fmt.Println("  2. Re-run system init: guix system init /mnt/etc/config.scm /mnt")
 		fmt.Println("  3. Set password: chroot /mnt /run/current-system/profile/bin/passwd USERNAME")
-		fmt.Println("  4. Verify again: /root/verify-guix-install.sh")
+		fmt.Println("  4. Verify again: /root/verify-guix-install.scm")
 		fmt.Println()
 		return fmt.Errorf("comprehensive verification failed - run recovery tool before rebooting")
 	}

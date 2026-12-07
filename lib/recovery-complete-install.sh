@@ -119,10 +119,10 @@ run_final_verification() {
     
     # Run comprehensive verification script if available
     VERIFY_SCRIPT=""
-    if [ -f /root/verify-guix-install.sh ]; then
-        VERIFY_SCRIPT="/root/verify-guix-install.sh"
-    elif [ -f ./verify-guix-install.sh ]; then
-        VERIFY_SCRIPT="./verify-guix-install.sh"
+    if [ -f /root/verify-guix-install.scm ]; then
+        VERIFY_SCRIPT="/root/verify-guix-install.scm"
+    elif [ -f ./verify-guix-install.scm ]; then
+        VERIFY_SCRIPT="./verify-guix-install.scm"
     fi
     
     if [ -n "$VERIFY_SCRIPT" ]; then
@@ -130,7 +130,7 @@ run_final_verification() {
         echo ""
         # Temporarily disable set -e for verification (we'll handle errors manually)
         set +e
-        if bash "$VERIFY_SCRIPT"; then
+        if "$VERIFY_SCRIPT"; then
             VERIFICATION_PASSED=true
             echo ""
             echo "[OK] Comprehensive verification passed"

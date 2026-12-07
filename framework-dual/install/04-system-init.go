@@ -142,7 +142,7 @@ func (s *Step04SystemInit) RunClean(state *State) error {
 		fmt.Printf("  %s\n", recoveryPath)
 		fmt.Println()
 		fmt.Println("Or verify what succeeded:")
-		fmt.Println("  /root/verify-guix-install.sh")
+		fmt.Println("  /root/verify-guix-install.scm")
 		fmt.Println()
 		return err
 	}
@@ -241,7 +241,7 @@ func (s *Step04SystemInit) RunClean(state *State) error {
 	fmt.Println("Your Guix system is ready to boot.")
 	fmt.Println()
 	fmt.Println("Helpful scripts available on the ISO:")
-	fmt.Println("  - Verify installation: /root/verify-guix-install.sh")
+	fmt.Println("  - Verify installation: /root/verify-guix-install.scm")
 	fmt.Println("  - Recovery/completion: " + recoveryPath)
 	fmt.Println("  - Filesystem invariants: lib/enforce-guix-filesystem-invariants.sh")
 	fmt.Println()
