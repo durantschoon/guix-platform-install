@@ -1,0 +1,43 @@
+cloudzy/postinstall/customize.scm -- purpose and justification
+==============================================================
+
+What this file is for
+---------------------
+
+The post-install customize menu for a VPS (Cloudzy and similar headless
+servers).  It was already Guile; the bash cloudzy/postinstall/customize that
+sat next to it was deleted in the same change.  Options are unchanged: p, 1,
+3, 5, s, d, f, r, e, v, q, with letters matched case-insensitively as
+before.
+
+Reached as ~/guix-customize/customize (a symlink); the tree it runs in is
+postinstall/LAYOUT.md.
+
+
+What changed, and why
+---------------------
+
+- Shebang: the meta-switch form used by every other Guile script here
+  (#!/run/current-system/profile/bin/guile \ + --no-auto-compile -s)
+  instead of /usr/bin/env -S, which validate-before-deploy.sh warns on.
+- INSTALL_ROOT: the old find-install-root took two directories above
+  (car (command-line)).  For the delivered ~/guix-customize/customize that
+  is /home, so the menu never found postinstall/lib.scm.  It now uses the
+  shared bootstrap block and resolve-install-root (LAYOUT.md order).
+- Input: the old loop called (read-line) on stdin.  run-menu reads
+  /dev/tty (postinstall/lib_purpose.txt, "Terminal input").
+- The menu is data, a list of (key label action), run by lib.scm's
+  run-menu; the old recursive cond loop is gone.  Same reasons as the
+  framework menus: postinstall/lib_purpose.txt, "Menus as data".
+- Recipes (p, s, d, f) run through recipe-action: a child guile with
+  CONFIG_FILE set, exit status reported, the menu continues on failure.
+  Before, the status was ignored.
+- CONFIG_FILE, if set, replaces /etc/config.scm (as for the recipes).
+
+`p' (personal-config.scm) is not part of the delivered layout, so on a tree
+created by the installer or the bootstrap it reports "Recipe not found".
+That is unchanged in effect -- the old delivery did not ship it either -- and
+is an open question for whoever owns the layout.
+
+The rest (bootstrap block, main running only when executed) is explained in
+framework-dual/postinstall/customize_purpose.txt.

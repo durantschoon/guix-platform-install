@@ -95,6 +95,31 @@
           (err (format #f "Failed to download: ~a" url))
           #f))))
 
+;;; ---------------------------------------------------------------------------
+;;; Installed layout (postinstall/LAYOUT.md)
+;;;
+;;; The files every layout platform downloads, repository path == local path
+;;; under ~/guix-customize.  Must equal lib.CustomizationFiles in
+;;; lib/common.go: lib/common_test.go (TestCustomizationFilesMatchBootstrap)
+;;; reads THIS form and compares.  Keep it self-contained (core Guile only)
+;;; so the test can evaluate it without running main.
+;;; raspberry-pi is not a layout platform: it keeps its legacy bash download.
+;;; ---------------------------------------------------------------------------
+(define (customization-files platform)
+  "Repository paths of the layout files for PLATFORM, a layout platform."
+  (list (string-append platform "/postinstall/customize.scm")
+        "postinstall/lib.scm"
+        "postinstall/recipes/add/spacemacs.scm"
+        "postinstall/recipes/add/development.scm"
+        "postinstall/recipes/add/fonts.scm"
+        "postinstall/recipes/add/doom/emacs.scm"
+        "postinstall/recipes/add/vanilla/emacs.scm"
+        "lib/guile-config-helper.scm"))
+
+;;; The ~/guix-customize/customize entry point for a layout platform.
+(define (customization-entry-target platform)
+  (string-append platform "/postinstall/customize.scm"))
+
 ;;; Calculate SHA256 checksum of file
 (define (file-sha256 filepath)
   (if (file-exists? filepath)
@@ -131,6 +156,63 @@
             (begin
               (warn (format #f "File not in manifest: ~a (skipping verification)" filepath))
               #t)))))
+
+;;; Manifest lookup by exact path ("./" prefix ignored), for the layout files.
+(define (manifest-hash-for path manifest-content)
+  "The SHA256 SOURCE_MANIFEST.txt records for PATH, or #f."
+  (let ((normalize (lambda (p) (if (string-prefix? "./" p) (substring p 2) p))))
+    (any (lambda (line)
+           (let ((fields (filter (lambda (f) (not (string-null? f)))
+                                 (string-split line #\space))))
+             (and (= (length fields) 2)
+                  (not (string-prefix? "#" (car fields)))
+                  (string=? (normalize (cadr fields)) (normalize path))
+                  (car fields))))
+         (string-split manifest-content #\newline))))
+
+;;; Strict verification for the layout files: a missing file, a file the
+;;; manifest does not list, and a mismatch all FAIL.  (verify-checksum above
+;;; passes the first two; it is kept unchanged for raspberry-pi.)
+(define (verify-checksum-strict filepath manifest-content)
+  (let ((expected-hash (manifest-hash-for filepath manifest-content)))
+    (cond
+     ((not (file-exists? filepath))
+      (err (format #f "  [FAIL] ~a (not downloaded)" filepath))
+      #f)
+     ((not expected-hash)
+      (err (format #f "  [FAIL] ~a (not in SOURCE_MANIFEST.txt)" filepath))
+      #f)
+     ((equal? expected-hash (file-sha256 filepath))
+      (info (format #f "  [OK] ~a" filepath))
+      #t)
+     (else
+      (err (format #f "  [FAIL] ~a (checksum mismatch!)" filepath))
+      (err (format #f "    Expected: ~a" expected-hash))
+      (err (format #f "    Got:      ~a" (file-sha256 filepath)))
+      #f))))
+
+;;; Download the layout for PLATFORM into the current directory and point
+;;; ./customize at its menu.  Returns #t when every file verified.
+(define (install-layout platform manifest-content)
+  (let ((files (customization-files platform)))
+    (msg (format #f "Downloading ~a customization layout" platform))
+    (for-each (lambda (path)
+                (mkdir-p (dirname path))
+                (download-file path path))
+              files)
+
+    ;; Create convenience symlink (lstat: a dangling link still counts)
+    (when (false-if-exception (lstat "customize"))
+      (delete-file "customize"))
+    (symlink (customization-entry-target platform) "customize")
+
+    (msg "Verifying checksums")
+    (newline)
+    ;; map, not and: every file is checked and reported, not just up to the
+    ;; first failure.
+    (every identity
+           (map (lambda (path) (verify-checksum-strict path manifest-content))
+                files))))
 
 ;;; Create directory if it doesn't exist
 (define (mkdir-p path)
@@ -270,48 +352,53 @@
       (let ((manifest-content (call-with-input-file "SOURCE_MANIFEST.txt"
                                read-string)))
 
-        ;; Download Guile library
-        (msg "Downloading Guile library scripts")
-        (mkdir-p "lib")
-        (download-file "lib/guile-config-helper.scm" "lib/guile-config-helper.scm")
-
-        ;; Download platform-specific customize script
-        (msg (format #f "Downloading ~a customize script" platform))
-        (mkdir-p (string-append platform "/postinstall"))
-        (download-file (string-append platform "/postinstall/customize")
-                      (string-append platform "/postinstall/customize"))
-
-        ;; Create convenience symlink
-        (when (file-exists? "customize")
-          (delete-file "customize"))
-        (symlink (string-append platform "/postinstall/customize") "customize")
-
-        ;; Download shared recipes
-        (msg "Downloading shared recipe scripts")
-        (mkdir-p "postinstall/recipes")
-        (download-file "postinstall/recipes/add-spacemacs.sh"
-                      "postinstall/recipes/add-spacemacs.sh")
-        (download-file "postinstall/recipes/add-development.sh"
-                      "postinstall/recipes/add-development.sh")
-        (download-file "postinstall/recipes/add-fonts.sh"
-                      "postinstall/recipes/add-fonts.sh")
-
-        ;; Download postinstall library (for channel management)
-        (download-file "lib/postinstall.sh" "lib/postinstall.sh")
-
-        ;; Download shared postinstall library (for customize scripts)
-        (download-file "postinstall/lib.sh" "postinstall/lib.sh")
-
-        ;; Verify all downloads
-        (msg "Verifying checksums")
-        (newline)
-
         (let ((verify-failed
-               (not (and (verify-checksum "lib/guile-config-helper.scm" manifest-content)
-                        (verify-checksum (string-append platform "/postinstall/customize")
-                                        manifest-content)
-                        (verify-checksum "lib/postinstall.sh" manifest-content)
-                        (verify-checksum "postinstall/lib.sh" manifest-content)))))
+               (if (not (string=? platform "raspberry-pi"))
+                   ;; Guile layout (postinstall/LAYOUT.md); every file verified
+                   (not (install-layout platform manifest-content))
+                   ;; raspberry-pi: the legacy bash download, unchanged
+                   (begin
+                    ;; Download Guile library
+                    (msg "Downloading Guile library scripts")
+                    (mkdir-p "lib")
+                    (download-file "lib/guile-config-helper.scm" "lib/guile-config-helper.scm")
+
+                    ;; Download platform-specific customize script
+                    (msg (format #f "Downloading ~a customize script" platform))
+                    (mkdir-p (string-append platform "/postinstall"))
+                    (download-file (string-append platform "/postinstall/customize")
+                                  (string-append platform "/postinstall/customize"))
+
+                    ;; Create convenience symlink
+                    (when (file-exists? "customize")
+                      (delete-file "customize"))
+                    (symlink (string-append platform "/postinstall/customize") "customize")
+
+                    ;; Download shared recipes
+                    (msg "Downloading shared recipe scripts")
+                    (mkdir-p "postinstall/recipes")
+                    (download-file "postinstall/recipes/add-spacemacs.sh"
+                                  "postinstall/recipes/add-spacemacs.sh")
+                    (download-file "postinstall/recipes/add-development.sh"
+                                  "postinstall/recipes/add-development.sh")
+                    (download-file "postinstall/recipes/add-fonts.sh"
+                                  "postinstall/recipes/add-fonts.sh")
+
+                    ;; Download postinstall library (for channel management)
+                    (download-file "lib/postinstall.sh" "lib/postinstall.sh")
+
+                    ;; Download shared postinstall library (for customize scripts)
+                    (download-file "postinstall/lib.sh" "postinstall/lib.sh")
+
+                    ;; Verify all downloads
+                    (msg "Verifying checksums")
+                    (newline)
+
+                    (not (and (verify-checksum "lib/guile-config-helper.scm" manifest-content)
+                              (verify-checksum (string-append platform "/postinstall/customize")
+                                               manifest-content)
+                              (verify-checksum "lib/postinstall.sh" manifest-content)
+                              (verify-checksum "postinstall/lib.sh" manifest-content)))))))
 
           (newline)
 

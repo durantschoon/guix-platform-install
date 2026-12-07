@@ -1,0 +1,32 @@
+framework/postinstall/customize.scm -- purpose and justification
+================================================================
+
+What this file is for
+---------------------
+
+The post-install customize menu for a Framework 13 running Guix alone
+(single boot).  A port of the bash framework/postinstall/customize (deleted
+in the same change): same keys 1-5, s, d, f, r, e, v, q, same screen, same
+config edits.  It differs from framework-dual only by having no `0'
+(NetworkManager) and no `6' (console font), and its screen text.
+
+Reached as ~/guix-customize/customize (a symlink); the tree it runs in is
+postinstall/LAYOUT.md.
+
+Everything else -- shebang, the inline bootstrap block, config-file,
+add-framework-hardware, the menu as data, recipes as subprocesses, /dev/tty
+input, main running only when executed -- is the same as in
+framework-dual/postinstall/customize.scm, and the reasons are written once
+in framework-dual/postinstall/customize_purpose.txt and
+postinstall/lib_purpose.txt.  Read those.
+
+
+Differences from the bash
+-------------------------
+
+- The bash printed a Unicode check mark after adding firmware; this prints
+  [OK] (ASCII-only output).
+- s, d, f run postinstall/recipes/add/{spacemacs,development,fonts}.scm as
+  child processes instead of sourcing the add-*.sh recipes.
+- A failing option reports [ERROR] and returns to the menu; under the bash
+  `set -e' it ended the menu.

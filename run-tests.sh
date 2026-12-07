@@ -120,6 +120,20 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # Guile customize menus (postinstall/lib.scm + the platform customize.scm
+    # menus). Offline: string ports instead of /dev/tty, stubbed reconfigure,
+    # config edits on copies of postinstall/tests/test-config.scm. Placed
+    # before the GIPS suites so a GIPS failure (which exits) cannot skip it.
+    echo -e "${YELLOW}Testing Customize Menus...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s postinstall/tests/test-customize.scm; then
+        echo -e "${GREEN}[OK] Customize menu tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Customize menu tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # GIPS (GNU Guix IPFS Substitutes) tests.
     if [ -f "postinstall/recipes/add/gips.scm" ]; then
         echo -e "${YELLOW}Testing GIPS Post-Install Recipe...${NC}"

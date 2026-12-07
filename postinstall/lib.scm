@@ -3,47 +3,103 @@
 !#
 
 ;;; postinstall/lib.scm - Shared functions for post-installation customization scripts
-;;; Source this file from platform-specific customize scripts
-;;; These functions run AFTER the system boots (not on the ISO)
+;;; Loaded by every platform's customize.scm menu (see postinstall/LAYOUT.md).
+;;; These functions run AFTER the system boots (not on the ISO).
+;;;
+;;; Purpose and design notes: postinstall/lib_purpose.txt
 
 (use-modules (ice-9 popen)
              (ice-9 rdelim)
              (ice-9 format)
              (ice-9 ftw)
+             (ice-9 regex)
              (srfi srfi-1)
              (srfi srfi-19))  ; For date/time
 
 ;;; ============================================================================
-;;; Colors for output
+;;; Output (ASCII only; escape sequences written as \x1b, never \033)
 ;;; ============================================================================
 
 (define (msg text)
-  "Display message in blue"
-  (format #t "\n\033[1;34m==> ~a\033[0m\n" text))
+  "Display a section heading in blue."
+  (format #t "\n\x1b[1;34m==> ~a\x1b[0m\n" text))
 
 (define (warn text)
-  "Display warning in yellow"
-  (format #t "\n\033[1;33m[warn]\033[0m ~a\n" text))
+  "Display a warning in yellow."
+  (format #t "\n\x1b[1;33m[WARN]\x1b[0m ~a\n" text))
 
 (define (err text)
-  "Display error in red"
-  (format #t "\n\033[1;31m[err]\033[0m  ~a\n" text))
+  "Display an error in red."
+  (format #t "\n\x1b[1;31m[ERROR]\x1b[0m ~a\n" text))
 
 (define (info text)
-  "Display info message"
+  "Display an indented info line."
   (format #t "  ~a\n" text))
 
 (define (success text)
-  "Display success message in green"
-  (format #t "\n\033[1;32m[OK] ~a\033[0m\n" text))
+  "Display a success message in green."
+  (format #t "\n\x1b[1;32m[OK] ~a\x1b[0m\n" text))
 
 ;;; ============================================================================
-;;; Interactive input helpers
+;;; Installed layout: finding INSTALL_ROOT
 ;;; ============================================================================
+
+(define (layout-root? dir)
+  "True when DIR is an install root: it contains postinstall/lib.scm."
+  (file-exists? (string-append dir "/postinstall/lib.scm")))
+
+(define* (resolve-install-root script-path
+                               #:key
+                               (env-root (getenv "INSTALL_ROOT"))
+                               (home (getenv "HOME")))
+  "Return the install root for the menu at SCRIPT-PATH.
+   Order (postinstall/LAYOUT.md):
+     1. ENV-ROOT (the INSTALL_ROOT environment variable), if it is set;
+     2. the first directory, walking up from SCRIPT-PATH's resolved real
+        path, that contains postinstall/lib.scm;
+     3. HOME/guix-customize."
+  (or env-root
+      (let ((real (and script-path
+                       (false-if-exception (canonicalize-path script-path)))))
+        (and real
+             (let up ((dir (dirname real)))
+               (cond ((layout-root? dir) dir)
+                     ((string=? dir "/") #f)
+                     (else (up (dirname dir)))))))
+      (string-append (or home "") "/guix-customize")))
+
+;;; ============================================================================
+;;; Interactive input: always the terminal, never stdin
+;;; ============================================================================
+
+;; The port prompts read from.  #f means "the terminal" (/dev/tty).
+;; run-menu parameterizes it, so every nested prompt (ask-yes, the desktop
+;; choice, the console font name, "Press Enter") reads the same port; tests
+;; parameterize it with a string port.
+(define current-menu-input (make-parameter #f))
+
+(define %tty-port #f)
+
+(define (tty-input-port)
+  "Open /dev/tty once and return it.  Exits with [ERROR] when there is no
+   controlling terminal: falling back to stdin is exactly what CLAUDE.md
+   forbids."
+  (unless %tty-port
+    (set! %tty-port
+          (catch 'system-error
+            (lambda () (open-input-file "/dev/tty"))
+            (lambda args
+              (err "Cannot open /dev/tty: this menu needs an interactive terminal")
+              (exit 1)))))
+  %tty-port)
+
+(define (menu-input-port)
+  "The port interactive prompts read from."
+  (or (current-menu-input) (tty-input-port)))
 
 (define* (ask-yes prompt #:optional (default "N"))
   "Ask yes/no question. Returns #t if yes, #f if no.
-   Default can be 'Y' or 'N'."
+   Default can be 'Y' or 'N'.  Reads the answer from (menu-input-port)."
   (let* ((default-upper (string-upcase default))
          (default-prompt (if (string=? default-upper "Y")
                              "[Y/n]"
@@ -51,26 +107,195 @@
          (full-prompt (format #f "~a ~a " prompt default-prompt)))
     (display full-prompt)
     (force-output)
-    (let ((answer (read-line)))
-      (if (or (eof-object? answer) (string=? answer ""))
+    (let ((answer (read-line (menu-input-port))))
+      (if (or (eof-object? answer) (string=? (string-trim-both answer) ""))
           (string=? default-upper "Y")
-          (let ((ans-upper (string-upcase answer)))
+          (let ((ans-upper (string-upcase (string-trim-both answer))))
             (or (string=? ans-upper "Y")
                 (string=? ans-upper "YES")))))))
+
+(define (press-enter-to-continue port)
+  "The pause bash printed after each action.  EOF counts as Enter."
+  (display "Press Enter to continue...")
+  (force-output)
+  (read-line port)
+  #t)
+
+;;; ============================================================================
+;;; Menus as data, and the one loop that runs them
+;;; ============================================================================
+
+;; An entry is (key label action).  ACTION is a thunk, or the symbol `quit'.
+(define menu-quit 'quit)
+
+(define (menu-entry key label action)
+  "Build one menu entry."
+  (list key label action))
+
+(define (menu-entry-key entry) (first entry))
+(define (menu-entry-label entry) (second entry))
+(define (menu-entry-action entry) (third entry))
+
+(define (menu-entry-keys entries)
+  "The keys of ENTRIES, in order."
+  (map menu-entry-key entries))
+
+(define* (find-menu-entry entries choice #:key (case-insensitive? #f))
+  "The entry whose key is CHOICE, or #f."
+  (let ((same? (if case-insensitive? string-ci=? string=?)))
+    (find (lambda (entry) (same? (menu-entry-key entry) choice)) entries)))
+
+(define (run-menu-action entry)
+  "Run ENTRY's action.  A failing action reports [ERROR] and returns to the
+   menu instead of killing it; `quit' (from exit) is passed through."
+  (catch #t
+    (lambda () ((menu-entry-action entry)))
+    (lambda (key . args)
+      (if (eq? key 'quit)
+          (apply throw key args)
+          (begin
+            (err (format #f "Option ~a failed: ~a ~s"
+                         (menu-entry-key entry) key args))
+            #f)))))
+
+(define* (run-menu entries
+                   #:key
+                   (port #f)
+                   (render (lambda (entries) #t))
+                   (pause press-enter-to-continue)
+                   (no-pause-keys '("v"))
+                   (case-insensitive? #f)
+                   (invalid-delay 1))
+  "Show ENTRIES, read a choice per line from PORT (default /dev/tty), run it.
+   Returns 'quit when the user picks the quit entry and 'eof when input ends;
+   it never loops on EOF.  An unknown key prints [ERROR] and runs nothing.
+   After an action PAUSE is called with the port, except for NO-PAUSE-KEYS."
+  (let ((in (or port (tty-input-port))))
+    (parameterize ((current-menu-input in))
+      (let loop ()
+        (render entries)
+        (display "Select option: ")
+        (force-output)
+        (let ((line (read-line in)))
+          (if (eof-object? line)
+              (begin
+                (newline)
+                (msg "Goodbye!")
+                'eof)
+              (let* ((choice (string-trim-both line))
+                     (entry (find-menu-entry entries choice
+                                             #:case-insensitive? case-insensitive?)))
+                (cond
+                 ((not entry)
+                  (err "Invalid option")
+                  (when (> invalid-delay 0) (sleep invalid-delay))
+                  (loop))
+                 ((eq? (menu-entry-action entry) menu-quit)
+                  (msg "Goodbye!")
+                  'quit)
+                 (else
+                  (run-menu-action entry)
+                  (unless (member (menu-entry-key entry) no-pause-keys)
+                    (pause in))
+                  (loop))))))))))
+
+(define* (make-menu-renderer #:key title platform-line config-file sections
+                             (footer '()) (clear clear-screen))
+  "Return a procedure that draws the menu screen the bash menus drew.
+   SECTIONS is a list of (heading key ...); labels come from the entries, so
+   each label is written once."
+  (lambda (entries)
+    (clear)
+    (msg title)
+    (newline)
+    (display platform-line)
+    (newline)
+    (format #t "Current config: ~a\n" config-file)
+    (newline)
+    (for-each
+     (lambda (section)
+       (display (car section))
+       (newline)
+       (for-each (lambda (key)
+                   (let ((entry (find-menu-entry entries key)))
+                     (when entry
+                       (format #t "  ~a) ~a\n" key (menu-entry-label entry)))))
+                 (cdr section))
+       (newline))
+     sections)
+    (unless (null? footer)
+      (for-each info footer)
+      (newline))))
+
+;;; ============================================================================
+;;; Recipes: run as subprocesses, never loaded into the menu
+;;; ============================================================================
+
+(define (recipe-script-path install-root recipe)
+  "Where RECIPE (e.g. \"fonts\" or \"doom/emacs\") lives in the layout."
+  (string-append install-root "/postinstall/recipes/add/" recipe ".scm"))
+
+(define (status->exit-code status)
+  "Exit code of a waitpid STATUS; 128+signal when killed by a signal."
+  (or (status:exit-val status)
+      (+ 128 (or (status:term-sig status) 0))))
+
+(define (run-recipe-subprocess script config-file)
+  "Run SCRIPT with guile in a child process with CONFIG_FILE set.
+   Returns the child's exit code."
+  (let ((previous (getenv "CONFIG_FILE")))
+    (dynamic-wind
+      (lambda () (setenv "CONFIG_FILE" config-file))
+      (lambda ()
+        (status->exit-code
+         (system* "guile" "--no-auto-compile" "-s" script)))
+      (lambda ()
+        (if previous
+            (setenv "CONFIG_FILE" previous)
+            (unsetenv "CONFIG_FILE"))))))
+
+(define* (recipe-action install-root config-file recipe
+                        #:key (runner run-recipe-subprocess))
+  "Thunk for a menu entry: run RECIPE's .scm with RUNNER, report the exit
+   status, and return to the menu either way."
+  (lambda ()
+    (let ((script (recipe-script-path install-root recipe)))
+      (if (not (file-exists? script))
+          (begin
+            (err (format #f "Recipe not found: ~a" script))
+            (info "Please ensure bootstrap-postinstall.scm has been run")
+            #f)
+          (let ((code (runner script config-file)))
+            (if (zero? code)
+                (begin
+                  (info (format #f "[OK] Recipe ~a finished (exit status 0)" recipe))
+                  #t)
+                (begin
+                  (err (format #f "Recipe ~a failed with exit status ~a" recipe code))
+                  #f)))))))
 
 ;;; ============================================================================
 ;;; Configuration backup
 ;;; ============================================================================
 
+(define (mkdir-p dir)
+  "Create DIR and any missing parents (mkdir -p)."
+  (unless (or (string-null? dir) (file-exists? dir))
+    (mkdir-p (dirname dir))
+    (mkdir dir)))
+
+(define (read-config config-file)
+  "The text of CONFIG-FILE."
+  (call-with-input-file config-file read-string))
+
 (define (backup-config config-file backup-dir)
   "Backup current config file with timestamp.
-   Creates backup directory if needed."
+   Creates backup directory (and parents) if needed."
   (let* ((timestamp (date->string (current-date) "~Y~m~d-~H~M~S"))
          (backup-file (string-append backup-dir "/config.scm." timestamp)))
     ;; Create backup directory
-    (unless (file-exists? backup-dir)
-      (mkdir backup-dir))
-    
+    (mkdir-p backup-dir)
+
     ;; Copy config file (with sudo if needed)
     (let ((copy-cmd (if (access? config-file W_OK)
                         (format #f "cp ~s ~s" config-file backup-file)
@@ -186,17 +411,17 @@
       (unless (zero? (system copy-cmd))
         (err "Failed to copy config to temp file")
         (throw 'copy-failed)))
-    
+
     ;; Apply sed command to temp file
     (let ((sed-cmd (format #f "sed -i '~a' ~s" sed-command tmp-file)))
       (system sed-cmd))
-    
+
     ;; Copy back
     (let ((copy-back (if (access? config-file W_OK)
                          (format #f "cp ~s ~s" tmp-file config-file)
                          (format #f "sudo cp ~s ~s" tmp-file config-file))))
       (system copy-back))
-    
+
     (delete-file tmp-file)))
 
 ;;; ============================================================================
@@ -207,7 +432,7 @@
   "Add SSH service to config file.
    Returns #t on success, #f on failure."
   (msg "Adding SSH Service")
-  
+
   ;; Check if already configured
   (let ((config-content (call-with-input-file config-file read-string)))
     (if (string-contains config-content "openssh-service-type")
@@ -216,7 +441,7 @@
           #t)
         (begin
           (backup-config config-file backup-dir)
-          
+
           ;; Use Guile helper to add SSH service
           (if (guile-add-service config-file
                                  "(gnu services ssh)"
@@ -235,6 +460,126 @@
 ;;; Desktop environment addition
 ;;; ============================================================================
 
+(define %duplicate-desktop-service-regexp
+  ;; The instantiation form only: a modify-services clause also names these
+  ;; types and is correct, not a duplicate.  Same pattern as lib.sh.
+  (make-regexp "\\(service (network-manager|wpa-supplicant|dbus-root|polkit|ntp)-service-type"))
+
+(define (grep-context-lines lines pattern after)
+  "LINES matching PATTERN (a substring) plus AFTER lines following each,
+   in order and without repeats -- what `grep -A AFTER' prints, minus the
+   `--' separators."
+  (let* ((indexed (iota (length lines)))
+         (hits (filter (lambda (i) (string-contains (list-ref lines i) pattern))
+                       indexed))
+         (keep (lambda (i) (any (lambda (h) (and (>= i h) (<= i (+ h after)))) hits))))
+    (map (lambda (i) (list-ref lines i)) (filter keep indexed))))
+
+(define (first-regexp-group regexp lines)
+  "Group 1 of the first line in LINES that REGEXP matches, or #f."
+  (any (lambda (line)
+         (let ((m (regexp-exec regexp line)))
+           (and m (match:substring m 1))))
+       lines))
+
+(define (keyboard-layout-and-options config-content)
+  "Port of lib.sh's extraction for the GNOME autostart file:
+     grep -A 3 keyboard-layout | grep -oP 'keyboard-layout \"\\K[^\"]+'
+     grep -A 3 keyboard-layout | grep -oP '#:options.*\"\\K[^\"]+'
+   Returns (layout . options); either may be #f.  Ported as-is, including
+   the greedy options pattern -- see Open questions in the stage report."
+  (let ((context (grep-context-lines (string-split config-content #\newline)
+                                     "keyboard-layout" 3)))
+    (cons (first-regexp-group (make-regexp "keyboard-layout \"([^\"]+)") context)
+          (first-regexp-group (make-regexp "#:options.*\"([^\"]+)") context))))
+
+(define (gnome-autostart-content options)
+  "The keyboard-layout.desktop file lib.sh wrote, for OPTIONS."
+  (string-append
+   "[Desktop Entry]\n"
+   "Type=Application\n"
+   "Name=Set Keyboard Layout\n"
+   "Exec=sh -c 'gsettings set org.gnome.desktop.input-sources xkb-options \"['"
+   options
+   "']\" 2>/dev/null || true'\n"
+   "Hidden=false\n"
+   "NoDisplay=false\n"
+   "X-GNOME-Autostart-enabled=true\n"))
+
+(define (configure-gnome-keyboard config-file)
+  "GNOME follow-up from lib.sh add_desktop: when the config has a keyboard
+   layout with options, write an autostart entry that applies them."
+  (let ((content (read-config config-file)))
+    (cond
+     ((and (string-contains content "keyboard-layout")
+           (string-contains content "#:options"))
+      (info "Detected keyboard layout with options - configuring GNOME keyboard layout...")
+      (let* ((found (keyboard-layout-and-options content))
+             (layout (car found))
+             (options (cdr found)))
+        (if (and layout options)
+            (let* ((autostart-dir (string-append (getenv "HOME") "/.config/autostart"))
+                   (autostart-file (string-append autostart-dir "/keyboard-layout.desktop"))
+                   (gsettings-options (string-append "['" options "']")))
+              (if (file-exists? autostart-file)
+                  (info "GNOME autostart script already exists - skipping creation")
+                  (begin
+                    (mkdir-p autostart-dir)
+                    (call-with-output-file autostart-file
+                      (lambda (port) (display (gnome-autostart-content options) port)))
+                    (info "[OK] GNOME autostart script created: ~/.config/autostart/keyboard-layout.desktop")
+                    (info (format #f "  This will automatically set keyboard layout (~a with ~a) when GNOME starts"
+                                  layout options))
+                    (info "  Uses gsettings (for Wayland/GNOME) instead of setxkbmap (X11 only)")
+                    (newline)
+                    (warn "[WARN] IMPORTANT: GDM Login Screen Keyboard Layout")
+                    (warn "   The autostart script only runs AFTER you log in.")
+                    (warn "   The GDM login screen may use a different keyboard layout than the console.")
+                    (warn "   If you can't log in:")
+                    (warn "   1. Check GDM keyboard layout (keyboard icon at login screen)")
+                    (warn "   2. Switch to text console (Ctrl+Alt+F3)")
+                    (warn "   3. Log in there (uses layout from config.scm)")
+                    (warn "   4. Reset password: passwd yourusername")
+                    (warn "      (Type password as it should work in GDM - may need translation)")
+                    (warn "   5. Switch back to graphical login (Alt+F7)")
+                    (warn "   Note: Password mismatch can occur even if password doesn't use swapped keys")
+                    (warn "   Once logged in, your ctrl:swapcaps layout will be active")
+                    (newline)
+                    (info "To manually configure keyboard layout in GNOME (if autostart doesn't work):")
+                    (info (format #f "  gsettings set org.gnome.desktop.input-sources xkb-options \"~a\""
+                                  gsettings-options))
+                    (newline))))
+            (begin
+              (warn "Could not extract keyboard layout/options from config.scm")
+              (warn "You may need to manually configure GNOME keyboard layout")))))
+     ((string-contains content "keyboard-layout")
+      (info "Keyboard layout detected without options - GNOME should inherit system layout")))))
+
+(define (desktop-added-notes config-file desktop-name)
+  "Everything lib.sh add_desktop printed after the desktop service was added."
+  (info (format #f "[OK] ~a desktop added" desktop-name))
+  (newline)
+  (when (regexp-exec %duplicate-desktop-service-regexp (read-config config-file))
+    (warn "This config instantiates a service %desktop-services already provides.")
+    (warn "The build will fail with \"more than one target service of type ...\".")
+    (warn "Remove the explicit entry, or move its configuration into a")
+    (warn "modify-services clause so the settings are not lost with it."))
+  (when (string=? desktop-name "gnome")
+    (configure-gnome-keyboard config-file))
+  (newline)
+  (info "IMPORTANT: After running 'r' to reconfigure, you will need to:")
+  (info "  1. Log out of your current session")
+  (info "  2. Log back in at the graphical login screen")
+  (info (format #f "  3. Select '~a' from the session menu (if multiple desktops installed)"
+                desktop-name))
+  (newline)
+  (info "The display manager will start automatically after reconfigure.")
+  (info "")
+  (info "If you see text login instead of graphical login after reconfigure:")
+  (info "  - Check service status: sudo herd status")
+  (info "  - Look for 'gdm' service (for GNOME) or 'lightdm' (for Xfce/MATE/LXQt)")
+  (info "  - Try starting manually: sudo herd start gdm"))
+
 (define* (add-desktop config-file backup-dir #:optional (install-root #f))
   "Add desktop environment to config file.
    Prompts user for selection. Returns #t on success, #f on failure."
@@ -249,8 +594,8 @@
   (newline)
   (display "Select desktop [1-4, 0 to cancel]: ")
   (force-output)
-  
-  (let ((choice (read-line)))
+
+  (let ((choice (read-line (menu-input-port))))
     (if (eof-object? choice)
         (begin
           (info "Cancelled")
@@ -294,26 +639,142 @@
                       ;; via the helper, which also drops the services the new
                       ;; base already provides and preserves the configuration
                       ;; of any that carried one.  See guile-switch-to-desktop.
-                      (if (and (string-contains config-content "%base-services")
-                               (not (string-contains config-content "%desktop-services"))
-                               (not (guile-switch-to-desktop config-file install-root)))
-                          (begin
-                            (err "Could not switch to %desktop-services")
-                            (err "Aborting rather than leaving a config that cannot build.")
-                            #f)
-                          ;; Use Guile helper to add desktop service
-                          (if (guile-add-service config-file
-                                                 "(gnu services desktop)"
-                                                 (format #f "(service ~a)" service-type)
-                                                 install-root)
-                              (begin
-                                (info (format #f "[OK] ~a desktop added" desktop-name))
-                                #t)
-                              (begin
-                                (err "Failed to add desktop service")
-                                (err (format #f "Please add ~a manually to /etc/config.scm"
-                                             desktop-name))
-                                #f)))))))))))))
+                      (let ((switch-ok
+                             (or (not (and (string-contains config-content "%base-services")
+                                           (not (string-contains config-content "%desktop-services"))))
+                                 (begin
+                                   (info "Switching from %base-services to %desktop-services for desktop support...")
+                                   (if (guile-switch-to-desktop config-file install-root)
+                                       (begin
+                                         (info "[OK] Switched to %desktop-services")
+                                         (info "  Services %desktop-services already provides (NetworkManager,")
+                                         (info "  wpa-supplicant, dbus, polkit, ntp) were removed from the explicit")
+                                         (info "  list; any that carried configuration were preserved as")
+                                         (info "  modify-services clauses.")
+                                         #t)
+                                       #f)))))
+                        (cond
+                         ((not switch-ok)
+                          (err "Could not switch to %desktop-services")
+                          (err "Aborting rather than leaving a config that cannot build.")
+                          (err "Change %base-services to %desktop-services manually, and remove the")
+                          (err "explicit network-manager/wpa-supplicant/dbus/polkit/ntp services.")
+                          #f)
+                         ;; Use Guile helper to add desktop service
+                         ((guile-add-service config-file
+                                             "(gnu services desktop)"
+                                             (format #f "(service ~a)" service-type)
+                                             install-root)
+                          (desktop-added-notes config-file desktop-name)
+                          #t)
+                         (else
+                          (err "Failed to add desktop service")
+                          (err (format #f "Please add ~a manually to /etc/config.scm"
+                                       desktop-name))
+                          #f)))))))))))))
+
+;;; ============================================================================
+;;; Console font (high-DPI displays)
+;;; ============================================================================
+
+(define %console-font-dir "/run/current-system/profile/share/consolefonts")
+
+(define (large-console-fonts names)
+  "Pure port of lib.sh's
+     ls DIR | grep -E '24|32|36' | head -10 | sed 's/\\.psf.*$//' | sort -u
+   NAMES is the directory listing in ls order."
+  (let* ((large (filter (lambda (name)
+                          (or (string-contains name "24")
+                              (string-contains name "32")
+                              (string-contains name "36")))
+                        names))
+         (first-ten (take large (min 10 (length large))))
+         (stripped (map (lambda (name)
+                          (let ((cut (string-contains name ".psf")))
+                            (if cut (substring name 0 cut) name)))
+                        first-ten)))
+    (sort (delete-duplicates stripped) string<?)))
+
+(define (font-columns fonts)
+  "Lines showing FONTS in 3 columns, column-major, each cell %-25s --
+   the layout lib.sh printed."
+  (let* ((count (length fonts))
+         (cols 3)
+         (rows (quotient (+ count cols -1) cols)))
+    (map (lambda (row)
+           (string-append
+            "  "
+            (string-concatenate
+             (filter-map (lambda (col)
+                           (let ((idx (+ row (* col rows))))
+                             (and (< idx count)
+                                  (format #f "~25a" (list-ref fonts idx)))))
+                         (iota cols)))))
+         (iota rows))))
+
+(define (console-font-service-expr font-name)
+  "The service expression lib.sh add_console_font passed to the helper."
+  (format #f "(service console-font-service-type (map (lambda (tty) (cons tty \"~a\")) '(\"tty1\" \"tty2\" \"tty3\" \"tty4\" \"tty5\" \"tty6\")))"
+          font-name))
+
+(define* (add-console-font config-file backup-dir #:optional (install-root #f)
+                           #:key (font-dir %console-font-dir))
+  "Configure a larger console font for tty1-tty6 (port of lib.sh
+   add_console_font).  Reads the font name from (menu-input-port).
+   Returns #t on success, #f on failure."
+  (msg "Console Font Configuration")
+  (newline)
+  (display "This will configure a larger console font for all TTYs (tty1-tty6).\n")
+  (display "Recommended for high-DPI displays like Framework 13.\n")
+  (newline)
+  (if (string-contains (read-config config-file) "console-font-service-type")
+      (begin
+        (warn "Console font already configured")
+        #t)
+      (begin
+        (display "Available large fonts:\n")
+        (if (and (file-exists? font-dir) (file-is-directory? font-dir))
+            (let ((fonts (large-console-fonts
+                          (or (scandir font-dir
+                                       (lambda (name)
+                                         (not (member name '("." "..")))))
+                              '()))))
+              (if (null? fonts)
+                  (display "  (No large fonts found - will use default)\n")
+                  (for-each (lambda (line) (display line) (newline))
+                            (font-columns fonts))))
+            (display "  (Font directory not found - will use default)\n"))
+        (newline)
+        (display "Enter font name (default: solar24x32): ")
+        (force-output)
+        (let* ((answer (read-line (menu-input-port)))
+               (trimmed (if (eof-object? answer) "" (string-trim-both answer)))
+               (font-name (if (string-null? trimmed) "solar24x32" trimmed)))
+          (backup-config config-file backup-dir)
+
+          ;; Add console-font-service-type module if needed
+          (unless (string-contains (read-config config-file) "(gnu services base)")
+            (safe-edit-config config-file
+                              "/^(use-modules/a\\             (gnu services base)"))
+
+          (if (guile-add-service config-file
+                                 "(gnu services base)"
+                                 (console-font-service-expr font-name)
+                                 install-root)
+              (begin
+                (info (format #f "[OK] Console font '~a' configured for all TTYs" font-name))
+                (info "Font will be applied after running 'r' to reconfigure")
+                #t)
+              (begin
+                (err "Failed to add console font service")
+                (err "You can add it manually to /etc/config.scm:")
+                (newline)
+                (display "  (service console-font-service-type\n")
+                (display "           (map (lambda (tty)\n")
+                (format #t "                  (cons tty \"~a\"))\n" font-name)
+                (display "                '(\"tty1\" \"tty2\" \"tty3\" \"tty4\" \"tty5\" \"tty6\")))\n")
+                (newline)
+                #f))))))
 
 ;;; ============================================================================
 ;;; Package management
@@ -323,7 +784,7 @@
   "Add common packages to config file.
    Returns #t on success, #f on failure."
   (msg "Adding Common Packages")
-  
+
   ;; Check if already configured
   (let ((config-content (call-with-input-file config-file read-string)))
     (if (string-contains config-content "specification->package")
@@ -332,11 +793,11 @@
           #t)
         (begin
           (backup-config config-file backup-dir)
-          
+
           ;; Replace minimal packages with useful defaults
           (safe-edit-config config-file
                             "s|(packages %base-packages)|(packages\\n  (append (list (specification->package \"emacs\")\\n                (specification->package \"git\")\\n                (specification->package \"vim\")\\n                (specification->package \"htop\")\\n                (specification->package \"curl\")\\n                (specification->package \"wget\")\\n                (specification->package \"go\"))\\n          %base-packages))|")
-          
+
           (info "[OK] Added: emacs, git, vim, htop, curl, wget, go")
           #t))))
 
@@ -353,18 +814,17 @@
   (info "  - Proprietary firmware (WiFi, graphics drivers)")
   (info "  - Non-free software (Steam, Discord, etc.)")
   (newline)
-  
+
   (let* ((root (or install-root
                    (getenv "INSTALL_ROOT")
                    (getcwd)))
          (postinstall-lib (string-append root "/lib/postinstall.sh"))
          (channels-file (string-append (getenv "HOME") "/.config/guix/channels.scm"))
          (channels-dir (dirname channels-file)))
-    
-    ;; Create config directory if needed
-    (unless (file-exists? channels-dir)
-      (mkdir channels-dir))
-    
+
+    ;; Create config directory if needed (mkdir -p, as lib.sh did)
+    (mkdir-p channels-dir)
+
     (if (ask-yes "Generate channels.scm with regional mirror optimization?" "Y")
         (begin
           ;; If postinstall.sh exists, use it via bash
@@ -418,19 +878,39 @@
 ;;; System reconfiguration
 ;;; ============================================================================
 
-(define (reconfigure config-file)
-  "Apply changes by reconfiguring system.
-   Returns #t on success, #f on failure."
+(define (run-system-reconfigure config-file)
+  "Really reconfigure.  Tests pass their own runner instead."
+  (zero? (system* "sudo" "guix" "system" "reconfigure" config-file)))
+
+(define* (reconfigure config-file #:key (runner run-system-reconfigure))
+  "Apply changes by reconfiguring system, behind the same confirmation as
+   lib.sh.  Returns #t on success, #f on failure or when cancelled."
   (msg "System Reconfigure")
   (newline)
   (info "This will apply all changes to your system.")
   (info (format #f "Current config: ~a" config-file))
   (newline)
-  
+
   (if (ask-yes "Proceed with system reconfigure?")
-      (let* ((cmd (format #f "sudo guix system reconfigure ~s" config-file))
-             (status (system cmd)))
-        (zero? status))
+      ;; Checked before reconfiguring, as lib.sh did.
+      (let* ((has-desktop (string-contains (read-config config-file)
+                                           "desktop-service-type"))
+             (ok (runner config-file)))
+        (when (and ok has-desktop)
+          (newline)
+          (info "==========================================")
+          (info "Desktop Environment Configured")
+          (info "==========================================")
+          (newline)
+          (info "To start using your desktop environment:")
+          (info "  1. Log out of your current session")
+          (info "  2. Log back in at the graphical login screen")
+          (info "  3. Select your desktop from the session menu (if multiple installed)")
+          (newline)
+          (info "The display manager should now be running.")
+          (info "If you're on a text console, switch to tty1 or tty7 to see the login screen.")
+          (newline))
+        ok)
       (begin
         (info "Cancelled")
         #f)))
@@ -472,10 +952,7 @@
       (close-pipe port)
       (display content)
       (info "Install 'less' for better viewing (currently showing first 100 lines)")
-      (display "Press Enter to continue...")
-      (force-output)
-      (read-line)
-      #t))))
+      (press-enter-to-continue (menu-input-port))))))
 
 ;;; ============================================================================
 ;;; Screen management

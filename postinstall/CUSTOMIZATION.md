@@ -18,30 +18,55 @@ The installation scripts create a **truly minimal** bootable Guix system with:
 
 ---
 
-## Quick Start: `guix-customize` Tool
+## Quick Start: the `customize` menu
 
-After first boot, copy the customization tool to your system:
+The installer puts the customization tools in `~/guix-customize/` (layout:
+[LAYOUT.md](LAYOUT.md)). After first boot, log in as your normal user (not
+root) and run:
 
 ```bash
-# Download the tool
-curl -fsSL https://raw.githubusercontent.com/YOUR_USERNAME/guix-platform-install/main/lib/guix-customize -o ~/guix-customize
-chmod +x ~/guix-customize
-
-# Run interactive customization
-./guix-customize
+~/guix-customize/customize
 ```
+
+`customize` is a link to your platform's Guile menu,
+`<platform>/postinstall/customize.scm` (cloudzy, framework or
+framework-dual). There is no bash `customize` for these platforms any more.
+
+If `~/guix-customize` is missing, fetch it with the Guile bootstrap, which
+downloads the same tree and verifies every file against
+`SOURCE_MANIFEST.txt`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-postinstall.scm | guile
+```
+
+The menu reads your choices from the terminal (`/dev/tty`), so it works even
+when stdin is redirected. Ctrl-D (end of input) quits like `q`.
 
 ### Interactive Menu Options
 
-```text
-Services & Features:
-  1) Add SSH service
-  2) Add desktop environment (GNOME, Xfce, MATE, LXQt)
-  3) Add common packages (git, vim, emacs, htop, curl, wget)
+framework-dual (framework is the same without `0` and `6`):
 
-Hardware:
+```text
+CRITICAL FOR WIFI (do these first):
+  0) Add NetworkManager service (required for WiFi connectivity)
   4) Add Framework 13 hardware support (WiFi/BT firmware)
+
+Desktop Environment:
+  2) Add desktop environment (GNOME/Xfce/MATE/LXQt)
+
+Essential Services:
+  1) Add SSH service (optional for laptop)
+  3) Add common packages (git, vim, emacs, go, etc.)
+  6) Configure console font (for high-DPI displays)
+
+Advanced:
   5) Show nonguix channel info (proprietary software)
+
+Shared Recipes:
+  s) Install Spacemacs (Emacs distribution)
+  d) Install development tools (git, vim, python, etc.)
+  f) Install fonts (Fira Code, JetBrains Mono, etc.)
 
 Actions:
   r) Apply changes (reconfigure system)
@@ -49,6 +74,13 @@ Actions:
   v) View current config
   q) Quit
 ```
+
+cloudzy offers `p` (load your personal config), `1`, `3`, `5`, `s`, `d`,
+`f`, `r`, `e`, `v` and `q`.
+
+Every option that edits `/etc/config.scm` backs it up first to
+`~/.config/guix-customize/backups/`. `r` asks for confirmation before
+running `sudo guix system reconfigure`.
 
 ---
 
@@ -271,28 +303,31 @@ guix install steam
 
 ### Installing Emacs (Multiple Options)
 
-The guix-customize tool includes three Emacs recipe options pre-installed in `~/guix-customize/recipes/`:
+The customization tools include three Guile Emacs recipes in `~/guix-customize/postinstall/recipes/add/`:
 
 **Option 1: Spacemacs** - Emacs distribution with Vim keybindings and layers
+(also menu option `s`)
 
 ```bash
 cd ~/guix-customize
-./recipes/add-spacemacs.sh
+guile --no-auto-compile -s postinstall/recipes/add/spacemacs.scm
 ```
 
 **Option 2: Doom Emacs** - Modern, fast Emacs framework with great defaults
 
 ```bash
 cd ~/guix-customize
-./recipes/add-doom-emacs.sh
+guile --no-auto-compile -s postinstall/recipes/add/doom/emacs.scm
 ```
 
 **Option 3: Vanilla Emacs** - Plain Emacs with sensible minimal configuration
 
 ```bash
 cd ~/guix-customize
-./recipes/add-vanilla-emacs.sh
+guile --no-auto-compile -s postinstall/recipes/add/vanilla/emacs.scm
 ```
+
+The recipes edit `/etc/config.scm` unless `CONFIG_FILE` names another file.
 
 All three recipes:
 

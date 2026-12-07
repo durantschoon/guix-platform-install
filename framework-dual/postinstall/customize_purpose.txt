@@ -1,0 +1,87 @@
+framework-dual/postinstall/customize.scm -- purpose and justification
+=====================================================================
+
+What this file is for
+---------------------
+
+The post-install customize menu for a Framework 13 dual-booting Pop!_OS.  A
+port of the bash framework-dual/postinstall/customize (deleted in the same
+change): same keys 0-6, s, d, f, r, e, v, q, same screen, same config edits.
+
+It is reached as ~/guix-customize/customize, a symlink created by the
+installer (lib.DownloadCustomizationTools) or by
+lib/bootstrap-postinstall.scm.  The tree it runs in is postinstall/LAYOUT.md.
+
+
+Shebang
+-------
+
+#!/run/current-system/profile/bin/guile \ plus --no-auto-compile -s on the
+second line: the meta-switch form, as postinstall/recipes/add/fonts.scm.
+Not /usr/bin/env -S (validate-before-deploy.sh warns on env shebangs).
+
+
+Bootstrap block
+---------------
+
+Finds postinstall/lib.scm in the order of LAYOUT.md (INSTALL_ROOT, walk up
+from this file's real path, ~/guix-customize) and loads it.  It cannot call
+resolve-install-root because that lives in lib.scm.  The block is identical
+in all three menus; keep it so.  `current-filename' is used rather than
+(car (command-line)) so the same code works when a test loads the file.
+
+install-root is then computed by lib.scm's resolve-install-root, the single
+tested procedure.
+
+
+config-file / backup-dir
+------------------------
+
+/etc/config.scm unless CONFIG_FILE is set.  The bash menu hard-coded
+/etc/config.scm; CONFIG_FILE is honoured because the recipes already read
+it, and it lets the menu be exercised against a scratch config.  Backups go
+to ~/.config/guix-customize/backups as before.
+
+
+add-networkmanager, add-framework-hardware
+------------------------------------------
+
+The two platform-only procedures of the bash menu, ported line for line:
+the same grep checks (as string-contains), backup first, the same
+guile-config-helper add-service calls and the same sed append for the
+firmware.  NetworkManager needs wpa-supplicant (it provides the
+wireless-daemon), so wpa-supplicant is added first unless present.
+
+add-framework-hardware is also in framework/postinstall/customize.scm.  It
+is duplicated rather than moved to lib.scm because it was platform code in
+bash and the stage that ported it kept platform code in the platform file.
+A candidate for lib.scm if a third copy ever appears.
+
+Shared actions (SSH, desktop, packages, console font, nonguix, reconfigure,
+edit, view) come from lib.scm.
+
+
+framework-dual-menu-entries
+---------------------------
+
+The menu as data: a list of (key label action), in the bash case order.  It
+is a pure procedure; the actions are closures that run only when chosen.
+Keyword arguments let tests inject a recipe runner and a reconfigure runner.
+Why data: postinstall/lib_purpose.txt, "Menus as data".
+
+s, d and f are recipe-action entries: they run the .scm recipe as a child
+process with CONFIG_FILE set (lib_purpose.txt, "Recipes as subprocesses").
+The bash menu sourced the add-*.sh recipes instead; those are not delivered
+to this platform any more.
+
+
+framework-dual-sections, main
+-----------------------------
+
+The screen grouping of the bash menu.  main sets INSTALL_ROOT for the
+children, refuses to run as root, checks the config exists, then runs
+run-menu, which reads choices from /dev/tty (never stdin; see
+lib_purpose.txt).  Input ending (Ctrl-D) quits instead of looping.
+
+main runs only when this file is executed, not when it is loaded, so
+postinstall/tests/test-customize.scm can load it and test the entries.

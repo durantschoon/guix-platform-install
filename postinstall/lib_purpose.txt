@@ -1,0 +1,154 @@
+postinstall/lib.scm -- purpose and justification
+================================================
+
+What this file is for
+---------------------
+
+The shared library every Guile customize menu loads: cloudzy, framework and
+framework-dual customize.scm.  It replaced postinstall/lib.sh for those three
+platforms (lib.sh remains for raspberry-pi only).  It holds everything a
+menu needs that is not specific to one platform: output helpers, finding the
+install root, terminal input, the menu loop, recipe dispatch, and the config
+edits that lib.sh used to provide (SSH, desktop, packages, console font,
+nonguix info, reconfigure, edit, view).
+
+
+Output (msg, warn, err, info, success)
+--------------------------------------
+
+ASCII labels only: [OK], [WARN], [ERROR].  The bash used [warn] and [err];
+the uppercase forms are the repository convention and what tests grep for.
+
+Escape sequences are written "\x1b[".  The previous version wrote "\033[",
+which Guile reads as NUL followed by the characters "3" "3" -- Guile has no
+octal string escape -- so every coloured line began with a NUL and a stray
+"33[".  Do not "fix" them back to \033.
+
+
+resolve-install-root (the layout contract)
+------------------------------------------
+
+The order is fixed by postinstall/LAYOUT.md: INSTALL_ROOT if set, then the
+first directory above the script's REAL path holding postinstall/lib.scm,
+then ~/guix-customize.
+
+Why walk up instead of "two directories above the script": the old rule
+computed /home for ~/guix-customize/customize (one level deep, not three),
+so the delivered menu could never find its library.  Walking up from the
+resolved path works for the symlink, the file it points at, and a repository
+checkout, without knowing how deep the script is.
+
+Why canonicalize first: ~/guix-customize/customize is a symlink; its own
+directory is the root, but its target's directory is two levels below it.
+Resolving first gives one answer for both entry points.
+
+Each menu repeats this walk inline (a few lines) because it must find
+lib.scm before it can call anything in it.  Those lines are identical in all
+three menus and must stay so.
+
+
+Terminal input (current-menu-input, tty-input-port, menu-input-port)
+--------------------------------------------------------------------
+
+Every prompt reads (menu-input-port): the port run-menu was given, or
+/dev/tty.  Never stdin.  The bootstrap is run as `curl ... | guile`, and a
+menu may be started from a script with redirected stdin; in both cases stdin
+is not the person at the keyboard (CLAUDE.md, "Reading User Input").
+
+A parameter, not an argument threaded through every procedure, because the
+prompts are nested several calls deep (run-menu -> add-desktop -> choice;
+run-menu -> reconfigure -> ask-yes).  run-menu parameterizes it once and
+every nested prompt follows.  Tests parameterize it with a string port.
+
+When /dev/tty cannot be opened the menu exits with [ERROR].  Tempting to
+fall back to stdin; left out because that silently reintroduces the bug the
+rule exists for.
+
+Every read-line in this file passes a port.  test-customize.scm (test 6)
+fails on a bare (read-line).
+
+
+Menus as data (menu-entry, run-menu, make-menu-renderer)
+--------------------------------------------------------
+
+A menu is a list of (key label action).  Building the list does no I/O; the
+actions are closures that run only when chosen.  Why:
+
+- the keys a menu offers can be checked by a test against the bash menu's
+  keys, without a terminal and without running anything;
+- one loop (run-menu) replaces three hand-written loops that had drifted
+  (cloudzy compared letters case-insensitively, the bash menus did not);
+- tests drive run-menu with a string port and stub actions.
+
+run-menu returns 'quit on the quit entry and 'eof when input ends.  EOF must
+end the loop: the old recursive cloudzy loop exited on EOF, but a loop that
+re-prompts on EOF spins forever when the terminal goes away.
+
+An action that throws is reported as [ERROR] and the menu continues.  The
+bash menus ran under `set -e`, where a failing option ended the whole menu;
+that was not a deliberate feature.  `quit' (from exit) is re-thrown so an
+action can still end the program.
+
+The pause after an action ("Press Enter to continue...") is a parameter so
+tests can turn it off.  `v' does not pause, as in bash: the pager already
+waited.
+
+make-menu-renderer draws the bash screen: title, platform line, current
+config, then sections of (heading key ...).  Labels come from the entries so
+each is written once.
+
+
+Recipes as subprocesses (recipe-script-path, run-recipe-subprocess, recipe-action)
+---------------------------------------------------------------------------------
+
+s, d and f run postinstall/recipes/add/<name>.scm with
+`guile --no-auto-compile -s` in a child process, with CONFIG_FILE set.  They
+are not `load'ed into the menu.  Why:
+
+- the recipes are standalone scripts: they define their own `info',
+  `success', `config-file' and call their main at top level; loading one
+  would redefine the menu's helpers and run immediately;
+- a recipe that calls (exit 1) would end the menu;
+- the exit status is a clean success/failure signal to report.
+
+A non-zero status is reported as [ERROR] with the number and the menu
+continues.  CONFIG_FILE is set only around the child and restored afterwards.
+
+The runner is a keyword argument so tests record calls instead of running
+guile.
+
+
+Config edits (backup-config ... add-console-font, add-desktop, reconfigure)
+---------------------------------------------------------------------------
+
+Ports of lib.sh.  What each writes into the config is the bash behaviour,
+kept as is; the config tests compare against the bash results.
+
+- backup-config creates the backup directory with parents (mkdir -p, as
+  lib.sh did).  The previous version used a single mkdir and failed when
+  ~/.config/guix-customize did not exist yet.
+- add-console-font: large-console-fonts and font-columns are pure ports of
+  the bash pipeline (grep 24|32|36, head -10, strip .psf*, sort -u) and its
+  3-column printf.  A missing font directory is handled (file-is-directory?
+  alone throws on a missing path).
+- add-desktop now also prints what lib.sh printed after adding the desktop:
+  the duplicate-service warning, the GNOME keyboard autostart file and the
+  log-out instructions.  keyboard-layout-and-options ports the bash grep -oP
+  extraction exactly, including its greedy options pattern, which returns
+  ")))" for #:options '("ctrl:swapcaps").  That is a bash bug ported
+  faithfully; it is listed as an open question, not fixed here.
+- reconfigure keeps the confirmation and the desktop reminder; the actual
+  `sudo guix system reconfigure' is a keyword runner so tests never run it.
+- add-nonguix-info still generates channels only when lib/postinstall.sh is
+  present, which the layout does not deliver; without it the manual
+  instructions are printed.  Unchanged from before.
+
+
+Statements of omission
+----------------------
+
+- No Guile module (define-module): the menus `load' this file into
+  (guile-user), as cloudzy already did.  A module would need a load path the
+  installed tree does not set up.
+- No raspberry-pi support: its menu sources lib/postinstall.sh and has its
+  own desktop and WiFi flows.

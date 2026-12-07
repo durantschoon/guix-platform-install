@@ -4684,71 +4684,120 @@ func AskYesNo(prompt string, expected string) bool {
 	return strings.EqualFold(strings.TrimSpace(response), expected)
 }
 
-// DownloadCustomizationTools downloads customization tools to user's home directory
-func DownloadCustomizationTools(platform string, username string) error {
-	fmt.Println()
-	PrintSectionHeader("Installing Customization Tools")
+// RemoteFile is one entry of the ~/guix-customize tree that
+// DownloadCustomizationTools creates: a file fetched from the repository, or
+// (when LinkTarget is set) a symlink. See postinstall/LAYOUT.md.
+type RemoteFile struct {
+	RepoPath   string // path in the repository, relative to the raw base URL; "" for a symlink
+	LocalPath  string // path relative to the guix-customize directory
+	LinkTarget string // non-empty: LocalPath is a symlink to this (relative) path
+	Optional   bool   // a failed download is reported and skipped (legacy raspberry-pi recipes)
+	Overwrite  bool   // fetched again even when present (legacy raspberry-pi recipes)
+}
 
-	if platform == "" {
-		platform = "cloudzy"
-	}
+// legacyRaspberryPiRecipes are the bash recipes raspberry-pi still receives,
+// flat in recipes/, exactly as before the Guile layout existed.
+var legacyRaspberryPiRecipes = []string{"add-spacemacs.sh", "add-doom-emacs.sh", "add-vanilla-emacs.sh", "add-development.sh", "add-fonts.sh"}
 
-	if username == "" {
-		username = "guix"
-	}
-
-	destDir := fmt.Sprintf("/mnt/home/%s/guix-customize", username)
-	fmt.Printf("Copying customize script and recipes to %s/\n", destDir)
-	fmt.Println()
-
-	repoOwner := GetEnv("GUIX_INSTALL_REPO", "durantschoon/guix-platform-install")
-	repoRef := GetEnv("GUIX_INSTALL_REF", "main")
-	rawBase := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s", repoOwner, repoRef)
-
-	// Create destination directory
-	if err := os.MkdirAll(filepath.Join(destDir, "recipes"), 0755); err != nil {
-		return err
-	}
-
-	// Download customize script (Guile Scheme version)
-	customizePath := filepath.Join(destDir, "customize")
-	// Use .scm extension for cloudzy (converted to Guile), keep .sh for others during transition
-	var customizeURL string
-	if platform == "cloudzy" {
-		customizeURL = fmt.Sprintf("%s/%s/postinstall/customize.scm", rawBase, platform)
-	} else {
-		customizeURL = fmt.Sprintf("%s/%s/postinstall/customize", rawBase, platform)
-	}
-
-	// Check if customize script already exists (idempotent - skip if exists)
-	if _, err := os.Stat(customizePath); err == nil {
-		fmt.Printf("[OK] Customize script already exists at %s - skipping download\n", customizePath)
-		fmt.Println("      (idempotent - safe for reruns)")
-	} else {
-		fmt.Printf("Downloading %s customize script...\n", platform)
-		if err := DownloadFile(customizeURL, customizePath); err != nil {
-			return fmt.Errorf("failed to download customize script: %w", err)
+// CustomizationFiles says which files DownloadCustomizationTools puts where,
+// for platform. Pure: no I/O.
+//
+// Every platform except raspberry-pi gets the Guile layout of
+// postinstall/LAYOUT.md: the platform's customize.scm, postinstall/lib.scm,
+// the five .scm recipes and lib/guile-config-helper.scm, each at its
+// repository path, plus a customize symlink to the platform menu. The file
+// list must equal customization-files in lib/bootstrap-postinstall.scm
+// (TestCustomizationFilesMatchBootstrap checks this).
+//
+// raspberry-pi keeps its previous list unchanged: the bash customize at
+// ./customize and the bash recipes flat in recipes/.
+func CustomizationFiles(platform string) []RemoteFile {
+	if platform == "raspberry-pi" {
+		files := []RemoteFile{{RepoPath: "raspberry-pi/postinstall/customize", LocalPath: "customize"}}
+		for _, recipe := range legacyRaspberryPiRecipes {
+			files = append(files, RemoteFile{
+				RepoPath:  "postinstall/recipes/" + recipe,
+				LocalPath: "recipes/" + recipe,
+				Optional:  true,
+				Overwrite: true,
+			})
 		}
-		os.Chmod(customizePath, 0755)
-		fmt.Println("Customize script installed")
+		return files
 	}
 
-	// Download shared recipes
-	fmt.Println("Downloading shared recipes...")
-	recipes := []string{"add-spacemacs.sh", "add-doom-emacs.sh", "add-vanilla-emacs.sh", "add-development.sh", "add-fonts.sh"}
-	for _, recipe := range recipes {
-		recipeURL := fmt.Sprintf("%s/postinstall/recipes/%s", rawBase, recipe)
-		recipePath := filepath.Join(destDir, "recipes", recipe)
-		if err := DownloadFile(recipeURL, recipePath); err != nil {
-			fmt.Printf("Skipped %s\n", recipe)
-			continue
-		}
-		os.Chmod(recipePath, 0755)
-		fmt.Printf("Downloaded %s\n", recipe)
+	menu := platform + "/postinstall/customize.scm"
+	paths := []string{
+		menu,
+		"postinstall/lib.scm",
+		"postinstall/recipes/add/spacemacs.scm",
+		"postinstall/recipes/add/development.scm",
+		"postinstall/recipes/add/fonts.scm",
+		"postinstall/recipes/add/doom/emacs.scm",
+		"postinstall/recipes/add/vanilla/emacs.scm",
+		"lib/guile-config-helper.scm",
 	}
+	files := make([]RemoteFile, 0, len(paths)+1)
+	for _, p := range paths {
+		files = append(files, RemoteFile{RepoPath: p, LocalPath: p})
+	}
+	return append(files, RemoteFile{LocalPath: "customize", LinkTarget: menu})
+}
 
-	// Create README
-	readmeContent := `# Guix System Customization Tools
+// customizationReadme is the README.txt written next to the layout.
+const customizationReadme = `# Guix System Customization Tools
+
+This directory contains tools to customize your minimal Guix installation.
+
+## Quick Start
+
+After first boot, run:
+
+    cd ~/guix-customize
+    ./customize
+
+./customize is a link to <platform>/postinstall/customize.scm, a Guile menu.
+It adds:
+- SSH service (critical for VPS!)
+- Desktop environments
+- Common packages
+- And more...
+
+## Manual Customization
+
+You can also edit /etc/config.scm directly:
+
+    sudo nano /etc/config.scm
+    sudo guix system reconfigure /etc/config.scm
+
+## Layout
+
+    customize                       -> <platform>/postinstall/customize.scm
+    <platform>/postinstall/customize.scm
+    postinstall/lib.scm             shared menu library
+    postinstall/recipes/add/*.scm   recipes (Guile)
+    lib/guile-config-helper.scm     edits config.scm as S-expressions
+
+## Shared Recipes
+
+postinstall/recipes/add/ contains standalone Guile recipes:
+- spacemacs.scm - Install Spacemacs (Emacs distribution with Vim keybindings)
+- doom/emacs.scm - Install Doom Emacs (modern, fast Emacs framework)
+- vanilla/emacs.scm - Install vanilla Emacs with minimal configuration
+- development.scm - Install dev tools (git, vim, gcc, etc.)
+- fonts.scm - Install programming and system fonts
+
+The menu runs them for you (options s, d, f). To run one directly:
+
+    CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/doom/emacs.scm
+
+## Documentation
+
+For more examples and detailed guides, see:
+https://github.com/durantschoon/guix-platform-install/blob/main/postinstall/CUSTOMIZATION.md
+`
+
+// legacyRaspberryPiReadme is the README.txt raspberry-pi has always received.
+const legacyRaspberryPiReadme = `# Guix System Customization Tools
 
 This directory contains tools to customize your minimal Guix installation.
 
@@ -4791,12 +4840,77 @@ For more examples and detailed guides, see:
 https://github.com/durantschoon/guix-platform-install/blob/main/CUSTOMIZATION.md
 `
 
+// DownloadCustomizationTools downloads customization tools to user's home directory.
+// What goes where is decided by CustomizationFiles; this function does the I/O.
+// Idempotent: an existing file or link is not overwritten (except the legacy
+// raspberry-pi recipes, which were always re-fetched).
+func DownloadCustomizationTools(platform string, username string) error {
+	fmt.Println()
+	PrintSectionHeader("Installing Customization Tools")
+
+	if platform == "" {
+		platform = "cloudzy"
+	}
+
+	if username == "" {
+		username = "guix"
+	}
+
+	destDir := fmt.Sprintf("/mnt/home/%s/guix-customize", username)
+	fmt.Printf("Copying customize script and recipes to %s/\n", destDir)
+	fmt.Println()
+
+	repoOwner := GetEnv("GUIX_INSTALL_REPO", "durantschoon/guix-platform-install")
+	repoRef := GetEnv("GUIX_INSTALL_REF", "main")
+	rawBase := fmt.Sprintf("https://raw.githubusercontent.com/%s/%s", repoOwner, repoRef)
+
+	if err := os.MkdirAll(destDir, 0755); err != nil {
+		return err
+	}
+
+	for _, f := range CustomizationFiles(platform) {
+		localPath := filepath.Join(destDir, filepath.FromSlash(f.LocalPath))
+
+		// Idempotent: an existing file or link (even a dangling one) is kept.
+		if _, err := os.Lstat(localPath); err == nil && !f.Overwrite {
+			fmt.Printf("[OK] %s already exists - skipping\n", f.LocalPath)
+			fmt.Println("      (idempotent - safe for reruns)")
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(localPath), 0755); err != nil {
+			return err
+		}
+
+		if f.LinkTarget != "" {
+			if err := os.Symlink(f.LinkTarget, localPath); err != nil {
+				return fmt.Errorf("failed to link %s -> %s: %w", f.LocalPath, f.LinkTarget, err)
+			}
+			fmt.Printf("Linked %s -> %s\n", f.LocalPath, f.LinkTarget)
+			continue
+		}
+
+		fileURL := fmt.Sprintf("%s/%s", rawBase, f.RepoPath)
+		if err := DownloadFile(fileURL, localPath); err != nil {
+			if f.Optional {
+				fmt.Printf("Skipped %s\n", f.LocalPath)
+				continue
+			}
+			return fmt.Errorf("failed to download %s: %w", f.RepoPath, err)
+		}
+		os.Chmod(localPath, 0755)
+		fmt.Printf("Downloaded %s\n", f.LocalPath)
+	}
+
+	readmeContent := customizationReadme
+	if platform == "raspberry-pi" {
+		readmeContent = legacyRaspberryPiReadme
+	}
 	if err := os.WriteFile(filepath.Join(destDir, "README.txt"), []byte(readmeContent), 0644); err != nil {
 		return err
 	}
 
 	fmt.Println()
-	fmt.Println("Customization tools installed to /root/guix-customize/")
+	fmt.Printf("Customization tools installed to %s/\n", destDir)
 	fmt.Println("  After first boot, run: cd ~/guix-customize && ./customize")
 	fmt.Println()
 

@@ -1,10 +1,11 @@
 # Shared Post-Installation Recipes
 
-Common customization recipes that work across all platforms (cloudzy, framework, framework-dual).
+Common customization recipes that work across all platforms (cloudzy, framework, framework-dual),
+and the Guile menus that run them.
 
 ## What Are Recipes?
 
-Recipes are modular, reusable bash scripts that add specific features to your Guix system. They're designed to be:
+Recipes are modular, reusable Guile scripts under `recipes/add/` that add specific features to your Guix system. They're designed to be:
 
 - **Platform-agnostic**: Work on VPS, laptop, single-boot, dual-boot
 - **Standalone**: Can be run individually or from customize tools
@@ -60,7 +61,7 @@ documented for Oracle first boot in [../oracle/postinstall/README.md](../oracle/
 
 ---
 
-### add-spacemacs.sh
+### recipes/add/spacemacs.scm
 
 Installs Spacemacs, a community-driven Emacs distribution.
 
@@ -72,64 +73,38 @@ Installs Spacemacs, a community-driven Emacs distribution.
 
 **Usage:**
 ```bash
-# From customize tool
-./customize  # then press 's'
+# From the customize menu
+~/guix-customize/customize  # then press 's'
 
 # Standalone
-./postinstall/recipes/add-spacemacs.sh
-```
-
-**Features:**
-- Vim editing style (default)
-- Common layers: helm, git, markdown, org, etc.
-- Spacemacs dark theme
-- Leader key: SPC
-
----
-
-### add-development.sh
-
-Installs common development tools and programming languages.
-
-**What it adds:**
-- git, vim, emacs
-- make, gcc-toolchain
-- python, node, go
-- curl, wget
-- ripgrep, fd
-- tmux, htop
-
-**Usage:**
-```bash
-# From customize tool
-./customize  # then press 'd'
-
-# Standalone
-./postinstall/recipes/add-development.sh
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/spacemacs.scm
 ```
 
 ---
 
-### add-fonts.sh
+### recipes/add/development.scm
 
-Installs programming and general-purpose fonts.
-
-**What it adds:**
-- Fira Code (programming font with ligatures)
-- JetBrains Mono (programming font)
-- DejaVu (good Unicode coverage)
-- Liberation (MS-compatible)
-- GNU FreeFont
-- Font Awesome (icons)
-- Google Noto (comprehensive Unicode)
+Installs common development tools and programming languages (git, vim,
+emacs, make, gcc-toolchain, python, node, go, curl, wget, ripgrep, fd, tmux,
+htop).
 
 **Usage:**
 ```bash
-# From customize tool
-./customize  # then press 'f'
+~/guix-customize/customize  # then press 'd'
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/development.scm
+```
 
-# Standalone
-./postinstall/recipes/add-fonts.sh
+---
+
+### recipes/add/fonts.scm
+
+Installs programming and general-purpose fonts (Fira Code, JetBrains Mono,
+DejaVu, Liberation, GNU FreeFont, Font Awesome, Google Noto).
+
+**Usage:**
+```bash
+~/guix-customize/customize  # then press 'f'
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/fonts.scm
 ```
 
 **After installation:**
@@ -140,120 +115,115 @@ fc-cache -f -v
 
 ---
 
+### recipes/add/doom/emacs.scm and recipes/add/vanilla/emacs.scm
+
+Doom Emacs and a minimal vanilla Emacs. Not on a menu key; run them
+standalone the same way.
+
+---
+
 ## How Recipes Work
 
-### Directory Structure
+### Installed layout
+
+The installer (`lib.DownloadCustomizationTools`) and
+`lib/bootstrap-postinstall.scm` both create the tree described in
+[LAYOUT.md](LAYOUT.md):
 
 ```
-postinstall/
-└── recipes/
-    ├── add-spacemacs.sh
-    ├── add-development.sh
-    ├── add-fonts.sh
-    └── (more recipes...)
+~/guix-customize/
+  customize                      -> <platform>/postinstall/customize.scm
+  <platform>/postinstall/customize.scm
+  postinstall/lib.scm
+  postinstall/recipes/add/{spacemacs,development,fonts}.scm
+  postinstall/recipes/add/doom/emacs.scm
+  postinstall/recipes/add/vanilla/emacs.scm
+  lib/guile-config-helper.scm
 ```
 
-### Integration with Customize Tools
+### Integration with the customize menus
 
-All platform customize tools source shared recipes:
+The menus are Guile: `cloudzy/postinstall/customize.scm`,
+`framework/postinstall/customize.scm` and
+`framework-dual/postinstall/customize.scm`. Each one loads
+`postinstall/lib.scm` and describes its menu as data, a list of
+`(key label action)` entries, which the shared `run-menu` runs. Menu input
+is read from `/dev/tty`, never stdin.
 
-```bash
-# cloudzy/postinstall/customize
-# framework/postinstall/customize
-# framework-dual/postinstall/customize
+Recipes are run as separate processes, never loaded into the menu:
 
-case "$choice" in
-  s) source "../../postinstall/recipes/add-spacemacs.sh" && add_spacemacs ;;
-  d) source "../../postinstall/recipes/add-development.sh" && add_development ;;
-  f) source "../../postinstall/recipes/add-fonts.sh" && add_fonts ;;
-  # ...
-esac
+```scheme
+(menu-entry "s" "Install Spacemacs (Emacs distribution)"
+            (recipe-action install-root config-file "spacemacs"))
 ```
 
-### Recipe Template
+`recipe-action` runs `guile --no-auto-compile -s
+postinstall/recipes/add/spacemacs.scm` with `CONFIG_FILE` set, reports the
+exit status, and returns to the menu even when the recipe fails.
 
-```bash
-#!/usr/bin/env bash
-# Shared recipe: Description
-# Can be called from any platform's customize tool
+### Recipe template
 
-set -euo pipefail
+```scheme
+#!/run/current-system/profile/bin/guile \
+--no-auto-compile -s
+!#
 
-CONFIG_FILE="${CONFIG_FILE:-/etc/config.scm}"
+;;; Shared recipe: Description
 
-# Colors
-info() { printf "  %s\n" "$*"; }
-success() { printf "\n\033[1;32m[✓]\033[0m %s\n" "$*"; }
+(use-modules (ice-9 format))
 
-add_your_feature() {
-  echo ""
-  echo "=== Installing Your Feature ==="
-  echo ""
+(define config-file
+  (or (getenv "CONFIG_FILE") "/etc/config.scm"))
 
-  # Your implementation here
-  # Modify $CONFIG_FILE as needed
+(define (add-your-feature)
+  (format #t "\n=== Installing Your Feature ===\n\n")
+  ;; Modify config-file as needed; back it up first.
+  (format #t "  [OK] Feature installed!\n")
+  (format #t "  Apply changes with: sudo guix system reconfigure /etc/config.scm\n"))
 
-  success "Feature installed!"
-  info "Apply changes with: sudo guix system reconfigure /etc/config.scm"
-}
-
-# Run if called directly
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
-  add_your_feature
-fi
+(add-your-feature)
 ```
+
+Output stays ASCII (`[OK]`, `[WARN]`, `[ERROR]`); write escape sequences
+as `"\x1b["`, never `"\033["`. Prompts read `/dev/tty`.
 
 ---
 
 ## Creating New Recipes
 
-1. **Create the script:**
+1. **Create the script** at `postinstall/recipes/add/yourfeature.scm`
+   (follow the template above) and `chmod +x` it.
+
+2. **Test standalone:**
    ```bash
-   touch postinstall/recipes/add-yourfeature.sh
-   chmod +x postinstall/recipes/add-yourfeature.sh
+   CONFIG_FILE=/tmp/config-copy.scm guile --no-auto-compile -s postinstall/recipes/add/yourfeature.scm
    ```
 
-2. **Follow the template** above
+3. **Add it to a menu:** one entry in the platform's `*-menu-entries`
+   procedure, and its key in that menu's sections list:
 
-3. **Test standalone:**
-   ```bash
-   ./postinstall/recipes/add-yourfeature.sh
+   ```scheme
+   (menu-entry "y" "Add your feature" (recipe "yourfeature"))
    ```
 
-4. **Add to customize tools:**
-   Edit `cloudzy/postinstall/customize`, `framework/postinstall/customize`, `framework-dual/postinstall/customize`:
-
-   ```bash
-   # In main_menu():
-   echo "  y) Add your feature"
-
-   # In case statement:
-   y) source "../../postinstall/recipes/add-yourfeature.sh" && add_yourfeature; read -p "Press Enter..." ;;
-   ```
+4. **Deliver it:** add the path to `lib.CustomizationFiles` (lib/common.go),
+   `customization-files` (lib/bootstrap-postinstall.scm) and LAYOUT.md.
+   `lib/common_test.go` fails if the Go and Guile lists disagree.
 
 5. **Document it** in this README
+
+The bash recipes `postinstall/recipes/add-*.sh` and `postinstall/lib.sh`
+remain only for `raspberry-pi/postinstall/customize`, which has not been
+converted yet.
 
 ---
 
 ## Benefits of Shared Recipes
 
-✅ **Write once, use everywhere**
-- Same Spacemacs recipe works on VPS, Framework 13, any platform
-
-✅ **Consistent experience**
-- All users get the same Spacemacs setup, development tools, fonts
-
-✅ **Easy to maintain**
-- Fix bugs in one place
-- Update all platforms at once
-
-✅ **Discoverable**
-- Users can browse recipes/ directory
-- Visible in all customize tool menus
-
-✅ **Extensible**
-- Community can contribute new recipes
-- Platform-specific tools can still exist alongside shared ones
+- **Write once, use everywhere**: the same Spacemacs recipe works on VPS, Framework 13, any platform
+- **Consistent experience**: all users get the same Spacemacs setup, development tools, fonts
+- **Easy to maintain**: fix bugs in one place
+- **Discoverable**: browse `recipes/add/`; visible in all customize menus
 
 ---
 
@@ -266,7 +236,7 @@ fi
 - Common packages
 - General utilities
 
-**Use platform-specific tools for:**
+**Use platform-specific menu actions for:**
 - SSH (critical for VPS, optional for laptop)
 - Desktop environments (not needed on VPS)
 - Hardware firmware (Framework WiFi, specific to laptop)
@@ -280,8 +250,7 @@ fi
 ### Install Spacemacs on Framework 13 laptop
 
 ```bash
-cd framework/postinstall
-./customize
+~/guix-customize/customize
 # Press 4 to add WiFi firmware first
 # Press 2 to add desktop (GNOME)
 # Press s to install Spacemacs
@@ -292,8 +261,7 @@ cd framework/postinstall
 ### Install dev tools on VPS
 
 ```bash
-cd cloudzy/postinstall
-./customize
+~/guix-customize/customize
 # Press 1 to add SSH (critical!)
 # Press d to install development tools
 # Press r to reconfigure
@@ -302,9 +270,8 @@ cd cloudzy/postinstall
 ### Install fonts on dual-boot system
 
 ```bash
-cd framework-dual/postinstall
-./customize
-# Press 4 to add WiFi firmware
+~/guix-customize/customize
+# Press 0 to add NetworkManager, 4 to add WiFi firmware
 # Press 2 to add desktop
 # Press f to install fonts
 # Press r to reconfigure
@@ -315,9 +282,10 @@ cd framework-dual/postinstall
 
 ## See Also
 
-- Platform-specific customization tools:
-  - `cloudzy/postinstall/customize` - VPS/server focus
-  - `framework/postinstall/customize` - Laptop single-boot
-  - `framework-dual/postinstall/customize` - Laptop dual-boot
+- Platform customize menus (Guile):
+  - `cloudzy/postinstall/customize.scm` - VPS/server focus
+  - `framework/postinstall/customize.scm` - Laptop single-boot
+  - `framework-dual/postinstall/customize.scm` - Laptop dual-boot
+- Installed layout: [LAYOUT.md](LAYOUT.md)
 - Main customization guide: `CUSTOMIZATION.md`
 - Repository structure: [`../docs/STRUCTURE.md`](../docs/STRUCTURE.md)

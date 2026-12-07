@@ -3,7 +3,10 @@ package lib
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -1143,4 +1146,126 @@ func TestCleanupISOArtifactsEnhanced(t *testing.T) {
 
 	// Cleanup notes
 	_ = originalMntPrefix // Keep for reference if we add integration tests later
+}
+
+// layoutPaths is postinstall/LAYOUT.md written out by hand, for platform.
+func layoutPaths(platform string) []string {
+	return []string{
+		platform + "/postinstall/customize.scm",
+		"postinstall/lib.scm",
+		"postinstall/recipes/add/spacemacs.scm",
+		"postinstall/recipes/add/development.scm",
+		"postinstall/recipes/add/fonts.scm",
+		"postinstall/recipes/add/doom/emacs.scm",
+		"postinstall/recipes/add/vanilla/emacs.scm",
+		"lib/guile-config-helper.scm",
+	}
+}
+
+// downloadedPaths returns the repository paths of the downloaded (non-link)
+// entries, sorted.
+func downloadedPaths(files []RemoteFile) []string {
+	var paths []string
+	for _, f := range files {
+		if f.LinkTarget == "" {
+			paths = append(paths, f.RepoPath)
+		}
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// TestCustomizationFiles checks the delivered tree per platform: exactly the
+// LAYOUT paths, the right platform menu behind ./customize, no .sh anywhere;
+// raspberry-pi unchanged from its previous list.
+func TestCustomizationFiles(t *testing.T) {
+	for _, platform := range []string{"cloudzy", "framework", "framework-dual"} {
+		t.Run(platform, func(t *testing.T) {
+			files := CustomizationFiles(platform)
+
+			want := layoutPaths(platform)
+			sort.Strings(want)
+			if got := downloadedPaths(files); !reflect.DeepEqual(got, want) {
+				t.Errorf("downloaded paths:\n got  %v\n want %v", got, want)
+			}
+
+			var links []RemoteFile
+			for _, f := range files {
+				if strings.HasSuffix(f.RepoPath, ".sh") || strings.HasSuffix(f.LocalPath, ".sh") {
+					t.Errorf("%s: .sh in the layout: %+v", platform, f)
+				}
+				if f.LinkTarget == "" && f.RepoPath != f.LocalPath {
+					t.Errorf("%s: repo path %q lands at %q; the layout keeps repository paths", platform, f.RepoPath, f.LocalPath)
+				}
+				if f.Optional || f.Overwrite {
+					t.Errorf("%s: layout file %q must be required and idempotent", platform, f.LocalPath)
+				}
+				if f.LinkTarget != "" {
+					links = append(links, f)
+				}
+			}
+			wantLink := RemoteFile{LocalPath: "customize", LinkTarget: platform + "/postinstall/customize.scm"}
+			if len(links) != 1 || links[0] != wantLink {
+				t.Errorf("customize link: got %+v, want [%+v]", links, wantLink)
+			}
+		})
+	}
+
+	t.Run("raspberry-pi unchanged", func(t *testing.T) {
+		want := []RemoteFile{
+			{RepoPath: "raspberry-pi/postinstall/customize", LocalPath: "customize"},
+			{RepoPath: "postinstall/recipes/add-spacemacs.sh", LocalPath: "recipes/add-spacemacs.sh", Optional: true, Overwrite: true},
+			{RepoPath: "postinstall/recipes/add-doom-emacs.sh", LocalPath: "recipes/add-doom-emacs.sh", Optional: true, Overwrite: true},
+			{RepoPath: "postinstall/recipes/add-vanilla-emacs.sh", LocalPath: "recipes/add-vanilla-emacs.sh", Optional: true, Overwrite: true},
+			{RepoPath: "postinstall/recipes/add-development.sh", LocalPath: "recipes/add-development.sh", Optional: true, Overwrite: true},
+			{RepoPath: "postinstall/recipes/add-fonts.sh", LocalPath: "recipes/add-fonts.sh", Optional: true, Overwrite: true},
+		}
+		if got := CustomizationFiles("raspberry-pi"); !reflect.DeepEqual(got, want) {
+			t.Errorf("raspberry-pi:\n got  %+v\n want %+v", got, want)
+		}
+	})
+}
+
+// bootstrapListScript evaluates ONLY the customization-files form of
+// lib/bootstrap-postinstall.scm (whose top level runs main) and prints its
+// list for the platform given as the first argument, one path per line.
+const bootstrapListScript = `
+(use-modules (ice-9 match))
+(define form
+  (call-with-input-file "bootstrap-postinstall.scm"
+    (lambda (port)
+      (let loop ()
+        (match (read port)
+          ((? eof-object?) (error "customization-files not found"))
+          ((and f ('define ('customization-files . _) . _)) f)
+          (_ (loop)))))))
+(define module (make-fresh-user-module))
+(eval form module)
+(for-each (lambda (p) (display p) (newline))
+          ((eval 'customization-files module) (cadr (command-line))))
+`
+
+// TestCustomizationFilesMatchBootstrap: the Go list and the Guile bootstrap's
+// list are the same file set for every layout platform. Needs guile; on a
+// machine without it the test is skipped with a visible reason.
+func TestCustomizationFilesMatchBootstrap(t *testing.T) {
+	guile, err := exec.LookPath("guile")
+	if err != nil {
+		t.Skip("guile not on PATH; Go/Guile layout agreement not checked here")
+	}
+	for _, platform := range []string{"cloudzy", "framework", "framework-dual"} {
+		t.Run(platform, func(t *testing.T) {
+			cmd := exec.Command(guile, "--no-auto-compile", "-c", bootstrapListScript, platform)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("guile failed: %v\n%s", err, out)
+			}
+			guileList := strings.Fields(string(out))
+			sort.Strings(guileList)
+			goList := downloadedPaths(CustomizationFiles(platform))
+			if !reflect.DeepEqual(guileList, goList) {
+				t.Errorf("bootstrap and Go disagree:\n guile %v\n go    %v", guileList, goList)
+			}
+		})
+	}
 }

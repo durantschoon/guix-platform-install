@@ -1,205 +1,104 @@
-#!/usr/bin/env -S guile --no-auto-compile
+#!/run/current-system/profile/bin/guile \
+--no-auto-compile -s
 !#
 
 ;;; VPS Server Customization Tool
 ;;; Optimized for headless VPS/server environments (Cloudzy, DigitalOcean, AWS, etc.)
+;;;
+;;; Installed layout and how INSTALL_ROOT is found: postinstall/LAYOUT.md
+;;; Purpose and design notes: cloudzy/postinstall/customize_purpose.txt
 
-(use-modules (ice-9 format)
-             (ice-9 rdelim)
-             (ice-9 popen)
-             (ice-9 textual-ports)
-             (srfi srfi-1))
+;;; --- Bootstrap: find and load postinstall/lib.scm -------------------------
+;;; Identical in every customize.scm.  Same order as resolve-install-root in
+;;; lib.scm, which cannot be called before lib.scm is loaded.
+(define %menu-lib
+  (string-append
+   (or (getenv "INSTALL_ROOT")
+       (let up ((dir (dirname (current-filename))))
+         (cond ((file-exists? (string-append dir "/postinstall/lib.scm")) dir)
+               ((string=? dir "/") #f)
+               (else (up (dirname dir)))))
+       (string-append (getenv "HOME") "/guix-customize"))
+   "/postinstall/lib.scm"))
+(unless (file-exists? %menu-lib)
+  (format #t "[ERROR] postinstall/lib.scm not found at ~a\n" %menu-lib)
+  (display "Run lib/bootstrap-postinstall.scm first, or set INSTALL_ROOT.\n")
+  (exit 1))
+(load %menu-lib)
+;;; --- End bootstrap ---------------------------------------------------------
 
-;;; Find INSTALL_ROOT relative to this script
-(define (find-install-root)
-  "Find INSTALL_ROOT relative to this script location."
-  (let* ((install-root-env (getenv "INSTALL_ROOT"))
-         (script-path (car (command-line)))
-         (script-dir (dirname script-path))
-         (calculated-root (dirname (dirname script-dir))))
-    (or install-root-env
-        calculated-root
-        (string-append (getenv "HOME") "/guix-customize"))))
+(define install-root (resolve-install-root (current-filename)))
 
-(define install-root (find-install-root))
-(setenv "INSTALL_ROOT" install-root)
-
-;;; Load postinstall/lib.scm functions
-(define lib-path (string-append install-root "/postinstall/lib.scm"))
-(if (file-exists? lib-path)
-    (load lib-path)
-    (begin
-      (format #t "Error: postinstall/lib.scm not found at ~a\n" lib-path)
-      (format #t "Script location: ~a\n" (car (command-line)))
-      (format #t "Install root: ~a\n" install-root)
-      (display "Please run bootstrap-postinstall.scm first to download all required files.\n")
-      (exit 1)))
-
-;;; Configuration
-(define config-file "/etc/config.scm")
+;;; Configuration (CONFIG_FILE overrides /etc/config.scm, as for the recipes)
+(define config-file (or (getenv "CONFIG_FILE") "/etc/config.scm"))
 (define backup-dir (string-append (getenv "HOME") "/.config/guix-customize/backups"))
 
-;;; Main menu loop
-(define (main-menu)
-  "Main menu loop - recursive procedure."
-  (clear-screen)
-  (msg "VPS Server Customization Tool")
-  (newline)
-  (display "Platform: Cloudzy / VPS / Cloud Server\n")
-  (format #t "Current config: ~a\n" config-file)
-  (newline)
-  (display "First Step:\n")
-  (display "  p) Load my personal config (git + clone + apply)\n")
-  (newline)
-  (display "Essential Services:\n")
-  (display "  1) Add SSH service (required for remote access)\n")
-  (display "  3) Add common packages (git, vim, emacs, go, etc.)\n")
-  (newline)
-  (display "Server Features:\n")
-  (display "  5) Show nonguix channel info (proprietary software)\n")
-  (newline)
-  (display "Shared Recipes:\n")
-  (display "  s) Install Spacemacs (Emacs distribution)\n")
-  (display "  d) Install development tools (git, vim, python, etc.)\n")
-  (display "  f) Install fonts (Fira Code, JetBrains Mono, etc.)\n")
-  (newline)
-  (display "Actions:\n")
-  (display "  r) Apply changes (reconfigure system)\n")
-  (display "  e) Edit config manually\n")
-  (display "  v) View current config\n")
-  (display "  q) Quit\n")
-  (newline)
-  (info "Note: This is a VPS-focused tool. Desktop/hardware features removed.")
-  (info "      For Framework 13 laptop, use framework-dual/postinstall/customize")
-  (newline)
-  (display "Select option: ")
-  (force-output)
-  
-  (let ((choice (read-line)))
-    (if (eof-object? choice)
-        (begin
-          (msg "Goodbye!")
-          (exit 0))
-        (let ((choice-trimmed (string-trim-both choice)))
-          (cond
-           ((string=? choice-trimmed "1")
-            (add-ssh config-file backup-dir install-root)
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string=? choice-trimmed "3")
-            (add-packages config-file backup-dir)
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string=? choice-trimmed "5")
-            (add-nonguix-info install-root)
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string-ci=? choice-trimmed "s")
-            (let ((recipe-path (string-append install-root "/postinstall/recipes/add/spacemacs.scm")))
-              (if (file-exists? recipe-path)
-                  (system (format #f "guile --no-auto-compile -s ~s" recipe-path))
-                  (begin
-                    (err (format #f "Recipe not found: ~a" recipe-path))
-                    (info "Please ensure bootstrap-postinstall.scm has been run"))))
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ;; Bootstrapping the user's own configuration repository.  Listed
-           ;; first in the menu because it is what someone wants immediately
-           ;; after an install finishes, and because everything else here is
-           ;; a fallback for a user who has not written a contract yet.
-           ;; See docs/PERSONAL_CONFIG_CONTRACT.md.
-           ((string-ci=? choice-trimmed "p")
-            (let ((recipe-path (string-append install-root "/postinstall/recipes/add/personal-config.scm")))
-              (if (file-exists? recipe-path)
-                  (system (format #f "guile --no-auto-compile -s ~s" recipe-path))
-                  (begin
-                    (err (format #f "Recipe not found: ~a" recipe-path))
-                    (info "Please ensure bootstrap-postinstall.scm has been run"))))
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
+;;; ============================================================================
+;;; The menu, as data
+;;; ============================================================================
 
-           ((string-ci=? choice-trimmed "d")
-            (let ((recipe-path (string-append install-root "/postinstall/recipes/add/development.scm")))
-              (if (file-exists? recipe-path)
-                  (system (format #f "guile --no-auto-compile -s ~s" recipe-path))
-                  (begin
-                    (err (format #f "Recipe not found: ~a" recipe-path))
-                    (info "Please ensure bootstrap-postinstall.scm has been run"))))
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string-ci=? choice-trimmed "f")
-            (let ((recipe-path (string-append install-root "/postinstall/recipes/add/fonts.scm")))
-              (if (file-exists? recipe-path)
-                  (system (format #f "guile --no-auto-compile -s ~s" recipe-path))
-                  (begin
-                    (err (format #f "Recipe not found: ~a" recipe-path))
-                    (info "Please ensure bootstrap-postinstall.scm has been run"))))
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string-ci=? choice-trimmed "r")
-            (reconfigure config-file)
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string-ci=? choice-trimmed "e")
-            (edit-config config-file)
-            (display "Press Enter to continue...")
-            (force-output)
-            (read-line)
-            (main-menu))
-           
-           ((string-ci=? choice-trimmed "v")
-            (view-config config-file)
-            (main-menu))
-           
-           ((string-ci=? choice-trimmed "q")
-            (msg "Goodbye!")
-            (exit 0))
-           
-           (else
-            (err "Invalid option")
-            (sleep 1)
-            (main-menu)))))))
+(define* (cloudzy-menu-entries #:key config-file backup-dir install-root
+                               (recipe-runner run-recipe-subprocess)
+                               (reconfigure-runner run-system-reconfigure))
+  "The menu entries (key label action).  Pure: it only builds closures."
+  (define (recipe name)
+    (recipe-action install-root config-file name #:runner recipe-runner))
+  (list
+   ;; Bootstrapping the user's own configuration repository.  Listed
+   ;; first in the menu because it is what someone wants immediately
+   ;; after an install finishes, and because everything else here is
+   ;; a fallback for a user who has not written a contract yet.
+   ;; See docs/PERSONAL_CONFIG_CONTRACT.md.
+   (menu-entry "p" "Load my personal config (git + clone + apply)" (recipe "personal-config"))
+   (menu-entry "1" "Add SSH service (required for remote access)"
+               (lambda () (add-ssh config-file backup-dir install-root)))
+   (menu-entry "3" "Add common packages (git, vim, emacs, go, etc.)"
+               (lambda () (add-packages config-file backup-dir)))
+   (menu-entry "5" "Show nonguix channel info (proprietary software)"
+               (lambda () (add-nonguix-info install-root)))
+   (menu-entry "s" "Install Spacemacs (Emacs distribution)" (recipe "spacemacs"))
+   (menu-entry "d" "Install development tools (git, vim, python, etc.)" (recipe "development"))
+   (menu-entry "f" "Install fonts (Fira Code, JetBrains Mono, etc.)" (recipe "fonts"))
+   (menu-entry "r" "Apply changes (reconfigure system)"
+               (lambda () (reconfigure config-file #:runner reconfigure-runner)))
+   (menu-entry "e" "Edit config manually" (lambda () (edit-config config-file)))
+   (menu-entry "v" "View current config" (lambda () (view-config config-file)))
+   (menu-entry "q" "Quit" menu-quit)))
 
-;;; Check if running as root
-(let* ((whoami-cmd "id -u")
-       (port (open-input-pipe whoami-cmd))
-       (uid-str (read-line port))
-       (status (close-pipe port)))
-  (when (and (zero? status) uid-str (not (eof-object? uid-str)))
-    (let ((uid (string->number uid-str)))
-      (when (and uid (zero? uid))
-        (format #t "\n\033[1;31m[err]\033[0m  Do not run this script as root\n")
-        (format #t "  Run as normal user (will prompt for sudo when needed)\n")
-        (exit 1)))))
+(define cloudzy-sections
+  '(("First Step:" "p")
+    ("Essential Services:" "1" "3")
+    ("Server Features:" "5")
+    ("Shared Recipes:" "s" "d" "f")
+    ("Actions:" "r" "e" "v" "q")))
 
-;;; Check if config exists
-(unless (file-exists? config-file)
-  (err (format #f "Config file not found: ~a" config-file))
-  (info "Are you running this on an installed Guix system?")
-  (exit 1))
+(define (main)
+  (setenv "INSTALL_ROOT" install-root)
+  ;; Check if running as root
+  (when (zero? (geteuid))
+    (err "Do not run this script as root")
+    (info "Run as normal user (will prompt for sudo when needed)")
+    (exit 1))
+  ;; Check if config exists
+  (unless (file-exists? config-file)
+    (err (format #f "Config file not found: ~a" config-file))
+    (info "Are you running this on an installed Guix system?")
+    (exit 1))
+  (run-menu (cloudzy-menu-entries #:config-file config-file
+                                  #:backup-dir backup-dir
+                                  #:install-root install-root)
+            ;; The previous cloudzy menu matched letters case-insensitively.
+            #:case-insensitive? #t
+            #:render (make-menu-renderer
+                      #:title "VPS Server Customization Tool"
+                      #:platform-line "Platform: Cloudzy / VPS / Cloud Server"
+                      #:config-file config-file
+                      #:sections cloudzy-sections
+                      #:footer '("Note: This is a VPS-focused tool. Desktop/hardware features removed."
+                                 "      For Framework 13 laptop, use framework-dual/postinstall/customize.scm")))
+  (exit 0))
 
-;;; Run main menu
-(main-menu)
+;;; Run only when executed, not when loaded (tests load this file).
+(when (equal? (false-if-exception (canonicalize-path (car (command-line))))
+              (current-filename))
+  (main))
