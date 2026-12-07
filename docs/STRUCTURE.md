@@ -4,126 +4,107 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 
 ## Directory Layout
 
-```
+```text
 .
-├── cloudzy/                    # VPS Platform (Cloudzy, DigitalOcean, AWS, etc.)
-│   ├── install/               # ISO phase: Minimal Guix installation
-│   │   ├── 01-partition.go
-│   │   ├── 02-mount.go
-│   │   ├── 03-config.go
-│   │   ├── 04-system-init.go
-│   │   └── state.go
-│   │
-│   ├── postinstall/           # Post-boot phase: VPS-specific customization
-│   │   ├── customize          # Interactive tool (SSH-first, server-focused)
-│   │   ├── recipes/           # Modular scripts (add-ssh, add-monitoring, etc.)
-│   │   └── templates/         # Pre-configured setups (web-server.scm, etc.)
-│   │
-│   └── README.md
-│
-├── framework/                  # Framework 13 Laptop (Single-boot, Guix only)
-│   ├── install/               # ISO phase: Minimal Guix installation
-│   │   ├── 01-partition.go
-│   │   ├── 02-mount.go
-│   │   ├── 03-config.go
-│   │   ├── 03-config_test.go
-│   │   ├── 04-system-init.go
-│   │   └── state.go
-│   │
-│   ├── postinstall/           # Post-boot phase: Laptop-specific customization
-│   │   ├── customize          # Interactive tool (WiFi-first, desktop-focused)
-│   │   ├── recipes/           # Modular scripts (add-firmware, add-desktop, etc.)
-│   │   └── templates/         # Pre-configured setups (gnome-laptop.scm, etc.)
-│   │
+├── oracle/                     # Oracle Cloud Always Free (x86_64 & aarch64 QCOW2 images)
+│   ├── image/                  # Declarative Guix image definitions & metadata SSH service
+│   ├── scripts/                # Deployment, validation, and GIPS benchmark harnesses (Guile)
+│   ├── postinstall/            # Oracle-specific post-boot helpers
+│   ├── tests/                  # Offline Scheme test suites
 │   └── README.md
 │
 ├── framework-dual/             # Framework 13 Laptop (Dual-boot with Pop!_OS)
-│   ├── install/               # ISO phase: Minimal Guix dual-boot installation
-│   │   ├── 01-partition-check.go
-│   │   ├── 01-partition-check_test.go
-│   │   ├── 02-mount-existing.go
-│   │   ├── 02-mount-existing_test.go
-│   │   ├── 03-config-dual-boot.go
-│   │   ├── 03-config-dual-boot_test.go
-│   │   ├── 04-system-init.go
-│   │   └── state.go
-│   │
-│   ├── postinstall/           # Post-boot phase: Laptop-specific customization
-│   │   ├── customize          # Interactive tool (WiFi-first, desktop-focused)
-│   │   ├── recipes/           # Modular scripts (add-firmware, add-desktop, etc.)
-│   │   └── templates/         # Pre-configured setups (gnome-laptop.scm, etc.)
-│   │
+│   ├── install/                # ISO phase: Go installer steps + unit tests
+│   ├── postinstall/            # Post-boot phase: Guile customize menu (`customize.scm`)
 │   └── README.md
 │
-├── raspberry-pi/               # Raspberry Pi 3/4/5 (ARM64, Apple Silicon build)
-│   ├── install/               # Image-based installation (different approach)
-│   │   └── README.md
-│   │
-│   ├── postinstall/           # Post-boot phase: Pi-specific customization
-│   │   ├── customize          # Interactive tool
-│   │   ├── recipes/           # Modular scripts
-│   │   └── templates/        # Pi-specific config templates
-│   │
+├── framework/                  # Framework 13 Laptop (Single-boot, Guix only)
+│   ├── install/                # ISO phase: Go installer steps + unit tests
+│   ├── postinstall/            # Post-boot phase: Guile customize menu (`customize.scm`)
+│   └── README.md
+│
+├── raspberry-pi/               # Raspberry Pi 3/4/5 (ARM64, image-based)
+│   ├── install/                # Image-based setup (`setup-config.scm`, templates)
+│   ├── postinstall/            # Post-boot phase: Guile customize menu (`customize.scm`)
 │   ├── CHANGELOG.md
 │   └── README.md
 │
-├── lib/                        # Shared installation libraries
-│   ├── common.go              # Shared Go functions (password setup, downloads, etc.)
-│   ├── common_test.go         # Unit tests for common.go
-│   ├── colors.go              # Color output utilities for Go installer
-│   ├── bootstrap-installer.sh # Bootstrap script (downloads, verifies, builds installer)
-│   ├── channel-utils.sh       # Channel management utilities
-│   ├── clean-install.sh       # Clean installation preparation script
-│   ├── postinstall.sh         # Post-boot helper functions
-│   ├── recovery-complete-install.sh # Recovery script for incomplete installations
-│   ├── verify-guix-install.sh # Installation verification script
-│   ├── validate-before-deploy.sh # Pre-deployment validation script (checks syntax, tests, etc.)
-│   ├── mirrors.md             # Mirror configuration documentation
-│   └── channel-templates/     # Pre-configured channel templates
-│       ├── custom.scm
-│       ├── development.scm
-│       ├── gaming.scm
-│       └── minimal.scm
+├── cloudzy/                    # VPS Platform (Cloudzy, DigitalOcean, AWS, etc.)
+│   ├── install/                # ISO phase: Go installer steps
+│   ├── postinstall/            # Post-boot phase: Guile customize menu (`customize.scm`)
+│   └── README.md
+│
+├── gips/                       # GIPS (Guix IPFS Package Substitutes) subsystem
+│   ├── components/             # Rust crates (`gipsd`, `gips` CLI, `gips-gns`, `gips-http`)
+│   ├── scheme/                 # Guile Scheme API `(gips api)` and service definitions
+│   ├── manifest.scm            # Runtime dependency manifest
+│   ├── manifest-build.scm      # Source-build dependency manifest
+│   └── README.md
+│
+├── known-good/                 # Provenance-captured bootable machine configurations
+│   ├── capture-provenance.scm  # Immutable system-closure capture script (Guile)
+│   └── README.md
+│
+├── lib/                        # Shared installation libraries (Go + Guile + bootstrap)
+│   ├── common.go               # Shared Go functions + `common_test.go`, `colors.go`
+│   ├── bootstrap-installer.scm # Guile bootstrap installer (with `bootstrap-installer.sh` forwarder)
+│   ├── channel-utils.scm       # Channel management utilities (Guile)
+│   ├── clean-install.scm       # Clean installation preparation (Guile)
+│   ├── verify-postinstall.scm  # Post-install verification (Guile)
+│   ├── guile-config-helper.scm # Declarative config helper (Guile)
+│   ├── validate-before-deploy.sh # Pre-deployment validation gate
+│   ├── mirrors.md              # Mirror configuration documentation
+│   └── channel-templates/      # Pre-configured channel templates (`*.scm`)
 │
 ├── cmd/                        # Go command-line tools
-│   └── hash-to-words/         # Hash verification tool (converts hex to words)
-│       ├── main.go
-│       ├── main_test.go
-│       └── words.json
+│   ├── hash-to-words/          # Hash verification tool (converts hex to words)
+│   ├── oracle-download/        # Oracle image downloader
+│   ├── oracle-ssh/             # Oracle SSH helper
+│   ├── oracle-wizard/          # Interactive Oracle setup wizard
+│   └── recovery/               # Go recovery tool
 │
-├── postinstall/                # Shared post-installation documentation
-│   ├── CHANNEL_MANAGEMENT.md  # Guix channel configuration guide
-│   ├── CUSTOMIZATION.md       # Post-boot customization recipes
-│   ├── EMACS_IMPORT_GUIDE.md  # Emacs configuration import guide
+├── internal/                   # Internal Go packages
+│   └── sshwait/                # SSH readiness poller
+│
+├── postinstall/                # Shared post-installation documentation & Guile recipes
+│   ├── CHANNEL_MANAGEMENT.md   # Guix channel configuration guide
+│   ├── CUSTOMIZATION.md        # Post-boot customization guide
+│   ├── EMACS_IMPORT_GUIDE.md   # Emacs configuration import guide
 │   ├── README.md
-│   └── recipes/               # Shared customization recipes
-│       ├── add-development.sh
-│       ├── add-doom-emacs.sh
-│       ├── add-fonts.sh
-│       ├── add-spacemacs.sh
-│       └── add-vanilla-emacs.sh
+│   ├── lib.scm                 # Shared Guile postinstall library
+│   ├── recipes/add/            # Modular Guile recipes (`personal-config.scm`, `gips.scm`, `personal-sync.scm`, `development.scm`, `fonts.scm`, `spacemacs.scm`, `doom/`, `vanilla/`)
+│   └── tests/                  # Guile postinstall test suites
 │
-├── docs/                       # Technical documentation
-│   ├── CONSOLE_FONT_TIPS.md   # High-DPI console font configuration
+├── docs/                       # Technical documentation, roadmaps, and protocols
+│   ├── README.md               # Documentation navigation hub
 │   ├── INSTALLATION_KNOWLEDGE.md # Hard-won installation knowledge
-│   ├── STRUCTURE.md           # This file
-│   ├── TESTING.md             # Testing guide and test structure
-│   ├── TROUBLESHOOTING.md     # Common issues and solutions
-│   └── VERIFICATION.md        # Installation verification guide
+│   ├── GIPS_BENCHMARK_PROTOCOL.md # Pre-registered GIPS timing protocol
+│   ├── GIPS_MULTI_MACHINE_SYNC.md # Multi-machine GIPS hub/spoke setup
+│   ├── ORACLE_ONE_CLICK_ROADMAP.md # Friend-facing Oracle path
+│   ├── ORACLE_VALIDATION_STAGES.md # OV-0..OV-6 release gates
+│   ├── ORACLE_VALIDATION_CHECKPOINT.md # Live-cloud restart checkpoint
+│   ├── STRUCTURE.md            # This file
+│   ├── TESTING.md              # Testing guide and test structure
+│   ├── TROUBLESHOOTING.md      # Common issues and solutions
+│   └── VERIFICATION.md         # Installation verification guide
 │
-├── run-remote-steps.go         # Main Go installer entry point
-├── run-remote-steps            # Compiled installer binary
-├── run-tests.sh               # Test runner script
-├── test-docker.sh             # Docker-based testing script
-├── Dockerfile.test             # Docker test environment
-├── docker-compose.test.yml     # Docker Compose test configuration
-├── update-manifest.sh          # Manifest checksum generator
-├── SOURCE_MANIFEST.txt         # Source file checksums for verification
-├── go.mod                      # Go module definition
-├── CHECKLIST.md                # Development checklist
-├── CLAUDE.md                   # Development notes for AI assistants
+├── tools/                      # Developer and batch-conversion utilities
+├── web/                        # Static presentation walkthrough site
+├── archive/                    # Completed checklists and historical records
+├── Makefile                    # Stable entry points (`make help`, `make test`, `make check`, `make oracle-*`, `make gips-*`)
+├── AGENTS.md                   # Vendor-neutral current-state orientation for AI assistants
+├── CLAUDE.md                   # Operating rules and conventions
+├── CHECKLIST.md                # Active goals and completion log
 ├── QUICKSTART.md               # Quick start guide
-└── README.md                   # Main entry point
+├── README.md                   # Main entry point
+├── SOURCE_MANIFEST.txt         # SHA-256 manifest of installation sources
+├── go.mod                      # Go module definition
+├── run-remote-steps.go         # Main Go installer entry point
+├── run-tests.sh                # Local test runner
+├── test-docker.sh              # Docker-based test runner
+├── update-manifest.sh          # Manifest checksum generator
+├── Dockerfile.test             # Docker test environment
+└── docker-compose.test.yml     # Docker Compose test configuration
 ```
 
 ---

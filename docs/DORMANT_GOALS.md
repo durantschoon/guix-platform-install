@@ -35,25 +35,21 @@ has a written home.
 
 ---
 
-## 2. Guile conversion, Phase 3
+## 2. Guile conversion, Phase 3 (largely completed)
 
 **Stated:** `docs/GUILE_CONVERSION.md` -- Phase 3 "Critical Installation
 Scripts (PLANNED)", naming five targets with a "Next steps when resuming"
 section.
 
-**Evidence it lapsed:** last touched 2025-12-18. Of the five named targets,
-`lib/bootstrap-installer.sh` and `lib/channel-utils.sh` are still Bash;
-`clean-install.sh`, `verify-guix-install.sh` and `recovery-complete-install.sh`
-no longer exist at the paths the doc names. So the plan is stale in both
-directions -- unfinished *and* describing files that moved.
+**Status update:** Most of Phase 3 has now landed in Guile under `lib/`
+(`lib/bootstrap-installer.scm` behind a thin bash forwarder,
+`lib/clean-install.scm`, `lib/verify-postinstall.scm`, `lib/channel-utils.scm`,
+and `raspberry-pi/install/setup-config.scm`). `lib/recovery-complete-install.sh`
+was already superseded by the Go recovery tool (`cmd/recovery/`).
 
-**Cost:** low, and possibly negative to complete. `CLAUDE.md` says Bash is
-correct for "bootstrap scripts that run before Guix is available," which is
-exactly what `bootstrap-installer.sh` is. The honest resolution may be to
-narrow the goal rather than finish it.
-
-**Recommendation:** re-scope. Explicitly exempt genuine bootstrap scripts,
-then either convert `channel-utils.sh` or close the phase.
+**Remaining:** retire the thin bash forwarder on `bootstrap-installer.sh`
+before v1.0 (tracked in `CHECKLIST.md`) and close Phase 3 in
+`docs/GUILE_CONVERSION.md`.
 
 ---
 

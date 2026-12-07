@@ -41,11 +41,13 @@ export KEYBOARD_LAYOUT="us:ctrl:swapcaps"  # or "us" for standard layout
 curl -fsSL https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/bootstrap-installer.sh | bash -s -- <platform>
 ```
 
-**Platforms:**
+**Platforms (ISO-based):**
 
 - `cloudzy` - VPS fresh install (wipes entire disk)
 - `framework` - Framework 13 single-boot (wipes entire disk)
 - `framework-dual` - Framework 13 dual-boot with Pop!_OS (keeps existing OS)
+
+*(Oracle Cloud and Raspberry Pi use declarative disk images rather than the ISO bootstrap — see [`oracle/README.md`](oracle/README.md) and [`raspberry-pi/README.md`](raspberry-pi/README.md).)*
 
 **Examples:**
 

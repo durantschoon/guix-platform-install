@@ -106,11 +106,11 @@ hardware profile is *arbitrary config you have not read*, which is to say code
 execution. "Everyone with your hardware can send you system configuration" is a
 supply-chain attack with extra steps unless it is gated.
 
-Radicle gives signed refs and an explicit delegate set, and GIPS stage 18
-already added auth for mutating endpoints, so the primitives exist. But the
-policy question -- whose profiles do I accept, and does matching hardware imply
-any trust at all (it does not) -- has to be answered before this is built, not
-after.
+Radicle gives signed refs and an explicit delegate set, and upstream GIPS
+(`eGIPS`) stage 18 already added auth for mutating endpoints, so the primitives
+exist. But the policy question -- whose profiles do I accept, and does matching
+hardware imply any trust at all (it does not) -- has to be answered before this
+is built, not after.
 
 ## Open questions
 

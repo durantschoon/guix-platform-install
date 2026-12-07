@@ -76,10 +76,11 @@ paths. Three consequences, all intended:
 - a trial cannot silently compile: a bare store path has no derivation to fall
   back to, so a missing substitute is a loud failure.
 
-> **Superseded in part by amendment 2 (section 9).** The paragraphs below
+> **Superseded in part by amendments 2–4 (section 9).** The paragraphs below
 > describe a cold on-demand GIPS fetch, which gipsd does not do today. They are
-> kept as drafted so the record shows what was planned; which design replaces
-> them is an open decision (`CHECKLIST.md` G1.0b).
+> kept as drafted so the record shows what was planned; amendment 3 (`G1.0b`,
+> resolved) replaces the cold-fetch design with *time-to-available* plus full
+> consumer reset, and amendment 4 (`G1.0c`) adds the `guix publish` control arms.
 
 **The GIPS arm gets GIPS only** (`--substitute-urls=http://127.0.0.1:8080`, no
 central fallback). With a fallback, a GIPS miss is quietly served by
@@ -438,7 +439,7 @@ measured*. Any sentence about *why* must cite the explanatory comparisons, and
    toward 1. A speedup measured here is plausibly a lower bound for faster
    machines, but that is a conjecture until a second shape is run.
 3. *Byte counts differ by design, and this is a confound, not only a caveat
-   -- amendment 2(d) plans a `guix publish` control arm.* Central nars are compressed; whatever gipsd
+   -- controlled by amendment 4's `guix publish` arms (`publish-none` / `publish-zstd`).* Central nars are compressed; whatever gipsd
    serves may not be. `median_rx_MB` is reported beside every timing so a
    reader can see whether GIPS won on fewer bytes, or despite more.
 4. *Availability is not speed.* GIPS's main pitch for personal sync -- a
@@ -500,14 +501,15 @@ none of it has been verified on a live machine.
 ## What `run` does to the machine it runs on
 
 The plan of record uses two existing, in-use guests rather than fresh
-disposable ones, so this matters. Before **every** trial (2 per block, so 80
-times for the full `small` + `medium` run) `run` executes, machine-wide:
+disposable ones, so this matters. Before **every** trial (4 arms per block, so
+160 trials across `small` + `medium` per amendment 4(c)) `run` executes,
+machine-wide:
 
 | Step | Destroys | Does not touch |
 |---|---|---|
 | `guix gc` | every unrooted store item: `guix shell` / `guix build` results, cached `guix pull` derivations, anything not in a profile | profile and system generations (they are GC roots), so `guix package --roll-back` and `guix system roll-back` still work |
 | clear `/var/guix/substitute/cache` | cached narinfo lookups | nothing durable; refilled on next use |
-| `ipfs repo gc` (gips trials) | every **unpinned** IPFS block, including anything you `ipfs add`ed without pinning | pinned content |
+| stop `gipsd`, delete `gipsd.sqlite`, unpin recursive IPFS pins, `ipfs repo gc`, restart `gipsd` (gips trials, amendment 3(c)) | consumer `gipsd` index and every unpinned/recursively-unpinned IPFS block | hub store and hub pins |
 | `drop_caches` | nothing | -- |
 
 **Putting it back.** There is nothing to roll back for installed software.
@@ -533,13 +535,16 @@ itself relies on unpinned blocks on the consumer is boundary 3 in section 8.
   `/gnu/store`, aborts **without recording a row**, so the trial is retried on
   resume instead of being stored as a half-cold measurement.
 
-**Not guarded, so watch for it:** memory and traffic. `guix-daemon`, kubo and
-gipsd together on a 1 GiB micro may be killed by the OOM killer mid-trial (it
-would surface as a `failed` row; check `dmesg`). And 80 cold re-downloads of a
-few hundred MiB is several GiB of ingress plus sustained libp2p traffic from an
-Always Free account -- well inside the 10 TB/month egress allowance, but run
-the 2-block pilot (G1.4) first and look at the traffic before committing to
-the full run.
+**Not guarded, so watch for it:** memory, traffic, and single-session VM
+exclusivity. `guix-daemon`, kubo and gipsd together on a 1 GiB micro may be
+killed by the OOM killer mid-trial (it would surface as a `failed` row; check
+`dmesg`). 160 cold re-downloads of a few hundred MiB is several GiB of ingress
+plus sustained libp2p traffic from an Always Free account -- well inside the
+10 TB/month egress allowance, but run the 2-block pilot (G1.4) first and look
+at the traffic before committing to the full run. **Single-session rule
+(amendment 5, 2026-10-05):** a publishable benchmark run must confirm and
+record that no other agent or human session was active on either VM during the
+run.
 
 ## Running it
 
