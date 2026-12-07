@@ -222,6 +222,36 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
 4 OCPU / 24 GiB), which needs an aarch64 Guix image that does not exist yet.
 
 - [ ] G2.0 aarch64 Oracle image (build host, `--shape-config`, capacity)
+  - **Why it matters beyond Goal 2 (2026-12-07):** A1.Flex is the far better
+    newcomer machine. On 1 GiB, `guix pull` and reconfigures crawl on swap.
+    An ARM image also turns "out of E2 capacity? try A1" into real advice:
+    today the x86 image does not boot on ARM, so that tip is wrong (see
+    `docs/ORACLE_NEWCOMER_WALKTHROUGH.md`). Not needed for the x86
+    walkthrough to ship.
+  - **Not a flag on the x86 image:** A1 boots UEFI (OCI launch mode
+    *Native*), so this is a `qcow2-gpt` image with `grub-efi-bootloader`, a
+    variant of `oracle/image/oracle-image.scm`. Re-verify the metadata SSH key
+    service and the swap file live on A1, then publish a second release with
+    its own sha256. A1 capacity is also often scarce: a second option, not a
+    guaranteed one.
+  - **Fewer aarch64 substitutes on ci.guix.gnu.org, and where GIPS helps:**
+    GIPS spreads *built* outputs. It does not create them. The first ARM
+    machine to need a package missing upstream still compiles it once, and
+    peers fetch it from there after that, so the cost shrinks as ARM installs
+    grow. Three limits:
+    1. **Same revision only.** A different Guix revision gives the package a
+       different store path, so peers on different `guix pull` dates mostly
+       miss each other. Sharing is a channel-pinning decision as much as a
+       GIPS one.
+    2. **Trust.** Each machine must accept the peers' narinfo signatures (GIPS
+       web of trust). That is per-machine setup, and a bigger question once
+       strangers' machines are peers.
+    3. **Not the image build.** GIPS runs on a booted system, so it does not
+       help produce the aarch64 image itself.
+    The GIPS speedup is also unmeasured (G1). Combined design to consider:
+    publish the ARM image with a pinned `channels.scm` and the GIPS service
+    preconfigured, so ARM peers share a revision by default. This ties G2.0 to
+    roadmap Step 7 (dual-image strategy, below).
 - [ ] G2.1 Check whether `ollama` is packaged in the pinned Guix at all, and
   whether it (or `llama-cpp`) has aarch64 substitutes
 - [ ] G2.2 Model runtime + one small model serving a prompt on A1.Flex
