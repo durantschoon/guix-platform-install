@@ -129,7 +129,7 @@ func (s *Step04SystemInit) RunClean(state *State) error {
 
 	// Write comprehensive recovery script for post-install completion
 	// This works for both time-machine and plain guix system init
-	recoveryPath := "/root/recovery-complete-install.sh"
+	recoveryPath := "/root/recovery-complete-install"
 	if err := lib.WriteRecoveryScript(recoveryPath, state.GuixPlatform); err == nil {
 		fmt.Printf("Recovery script written: %s\n", recoveryPath)
 		fmt.Println("If system init succeeds but post-install steps fail, run:")

@@ -14,8 +14,8 @@ It runs in two places:
 
 - On the Guix ISO, after `guix system init`: the installer copies it to
   /root/verify-guix-install.scm (lib/common.go InstallVerificationScript),
-  and RunComprehensiveVerification, cmd/recovery and
-  lib/recovery-complete-install.sh run it from there.  It checks /mnt.
+  and RunComprehensiveVerification and the Go recovery tool (cmd/recovery,
+  built as /root/recovery-complete-install) run it from there.  It checks /mnt.
 - On the installed system: the same file is installed as
   /usr/local/bin/verify-guix-install (no extension), so
   `sudo verify-guix-install` works.  It checks /.

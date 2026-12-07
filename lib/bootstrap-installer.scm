@@ -48,7 +48,6 @@
 (define critical-scripts
   '("lib/clean-install.scm"
     "lib/verify-guix-install.scm"
-    "lib/recovery-complete-install.sh"
     "tools/serve-logs.scm"))
 
 ;;; The manifest entry the running file is checked against.

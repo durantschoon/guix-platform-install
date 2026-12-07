@@ -184,7 +184,7 @@ Files that will be removed:
   - /root/bootstrap.sh (alternative name, if present)
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
-  - /root/recovery-complete-install.sh (recovery script)
+  - /root/recovery-complete-install (recovery script)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -206,7 +206,7 @@ Starting cleanup...
 === Compiled Binaries and Helper Scripts ===
 [REMOVED] @ROOT@/root/run-remote-steps
 [NOT FOUND] @ROOT@/root/guix-init-time-machine.sh
-[NOT FOUND] @ROOT@/root/recovery-complete-install.sh
+[NOT FOUND] @ROOT@/root/recovery-complete-install
 
 === Installation Logs ===
 [REMOVED] @ROOT@/tmp/guix-install.log
@@ -244,7 +244,7 @@ Files that will be removed:
   - /root/bootstrap.sh (alternative name, if present)
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
-  - /root/recovery-complete-install.sh (recovery script)
+  - /root/recovery-complete-install (recovery script)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -266,7 +266,7 @@ Starting cleanup...
 === Compiled Binaries and Helper Scripts ===
 [NOT FOUND] @ROOT@/root/run-remote-steps
 [NOT FOUND] @ROOT@/root/guix-init-time-machine.sh
-[NOT FOUND] @ROOT@/root/recovery-complete-install.sh
+[NOT FOUND] @ROOT@/root/recovery-complete-install
 
 === Installation Logs ===
 [NOT FOUND] @ROOT@/tmp/guix-install.log
@@ -298,7 +298,7 @@ Files that will be removed:
   - /root/bootstrap.sh (alternative name, if present)
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
-  - /root/recovery-complete-install.sh (recovery script)
+  - /root/recovery-complete-install (recovery script)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -320,7 +320,7 @@ Files that will be removed:
   - /root/bootstrap.sh (alternative name, if present)
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
-  - /root/recovery-complete-install.sh (recovery script)
+  - /root/recovery-complete-install (recovery script)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -335,7 +335,7 @@ WARNING: This will NOT remove:
                   "/root/run-remote-steps" "/tmp/guix-install.log"))
        (absent '("/tmp/channels.scm" "/root/bootstrap.sh"
                  "/root/guix-init-time-machine.sh"
-                 "/root/recovery-complete-install.sh"))
+                 "/root/recovery-complete-install"))
        (keep (string-append root "/root/keep.txt")))
   (for-each (lambda (p) (write-file (string-append root p) "x\n")) present)
   (write-file keep "keep\n")
@@ -1192,6 +1192,8 @@ when in a checkout, otherwise everything outside .git and .claude."
          (member "lib/clean-install.scm" entries) (format #f "entries: ~s" entries))
   (check "CRITICAL_SCRIPTS no longer names lib/clean-install.sh"
          (not (member "lib/clean-install.sh" entries)))
+  (check "CRITICAL_SCRIPTS no longer names lib/recovery-complete-install.sh"
+         (not (member "lib/recovery-complete-install.sh" entries)))
   (for-each (lambda (entry)
               (check (string-append "CRITICAL_SCRIPTS entry exists: " entry)
                      (file-exists? (repo entry))))

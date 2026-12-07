@@ -252,7 +252,6 @@ check_shebangs() {
         lib/bootstrap-installer.sh \
         lib/bootstrap-installer.scm \
         lib/clean-install.scm \
-        lib/recovery-complete-install.sh \
         lib/verify-guix-install.scm \
         lib/verify-postinstall.scm \
         lib/fix-iso-artifacts.sh \

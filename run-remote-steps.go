@@ -36,7 +36,7 @@ func main() {
 		fmt.Println("     (For maximum verbosity: VERBOSE=1 /root/verify-guix-install.scm)")
 		fmt.Println()
 		fmt.Println("  2. If verification fails, run recovery tool:")
-		fmt.Println("     /root/recovery-complete-install.sh")
+		fmt.Println("     /root/recovery-complete-install")
 		fmt.Println()
 		fmt.Println("The recovery tool will:")
 		fmt.Println("  - Complete system initialization if needed")

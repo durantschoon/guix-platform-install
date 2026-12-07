@@ -238,7 +238,7 @@ func RunCommandWithSpinner(name string, args ...string) error {
                             fmt.Println("The installation process has been stopped.")
                             fmt.Println()
                             fmt.Println("To recover and complete installation, run:")
-                            fmt.Println("  /root/recovery-complete-install.sh")
+                            fmt.Println("  /root/recovery-complete-install")
                             fmt.Println()
                             fmt.Println("The recovery tool will:")
                             fmt.Println("  1. Check installation state")
@@ -4105,7 +4105,7 @@ func RunGuixSystemInitFreeSoftware(platform string) error {
 	fmt.Println()
 		fmt.Println("System installation failed. You can:")
 		fmt.Println("  1. Try manually: guix system init /mnt/etc/config.scm /mnt")
-		fmt.Println("  2. Or run the recovery tool: /root/recovery-complete-install.sh")
+		fmt.Println("  2. Or run the recovery tool: /root/recovery-complete-install")
 		// #region agent log
 		logDebug("lib/common.go:1840", "guix system init failed", map[string]interface{}{
 			"hypothesisId": "G",

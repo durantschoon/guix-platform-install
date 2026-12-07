@@ -505,7 +505,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -579,7 +578,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -819,7 +817,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Error: go.mod not found. This doesn't appear to be a Go module.
@@ -881,7 +878,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -939,7 +935,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1018,7 +1013,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1092,7 +1086,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1188,7 +1181,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1267,7 +1259,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1341,7 +1332,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1420,7 +1410,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1499,7 +1488,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1579,7 +1567,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1670,7 +1657,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1756,7 +1742,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1837,7 +1822,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...
@@ -1915,7 +1899,6 @@ from the repository documentation or a trusted source.
 Installing critical recovery scripts to /root...
 [OK] Copied clean-install.scm to /root/
 [OK] Copied verify-guix-install.scm to /root/
-[WARN] lib/recovery-complete-install.sh not found (skipping)
 [OK] Copied serve-logs.scm to /root/
 
 Building installer from source...

@@ -73,6 +73,13 @@ Deliberate deviations from the bash
   update-manifest.sh.
 - If /dev/tty cannot be opened, bash printed its own redirection error and
   exited 1; this prints "/dev/tty: <reason>" on stderr and exits 1.
+- The recovery entry is /root/recovery-complete-install, not the bash's
+  /root/recovery-complete-install.sh.  The bash recovery script was retired;
+  install step 4 builds the Go recovery tool (cmd/recovery) to
+  /root/recovery-complete-install, with no extension, because it is a
+  binary.  Removing it there is what a clean reinstall needs; a stale
+  /root/recovery-complete-install.sh left by an older bootstrap is no longer
+  removed.  The banner line changed with the path.
 
 Shebang
 -------

@@ -2513,13 +2513,62 @@ DEBUG: ls failed
 (check "the .scm is executable"
        (= (logand (stat:perms (stat scm-path)) #o111) #o111))
 
-(let ((recovery (file-text (repo "lib/recovery-complete-install.sh"))))
-  (check "recovery-complete-install.sh no longer runs bash \"$VERIFY_SCRIPT\""
-         (not (string-contains recovery "bash \"$VERIFY_SCRIPT\"")))
-  (check "recovery-complete-install.sh names verify-guix-install.scm"
-         (string-contains recovery "verify-guix-install.scm"))
-  (check "recovery-complete-install.sh no longer names verify-guix-install.sh"
-         (not (string-contains recovery "verify-guix-install.sh"))))
+(define (code-files-under dirs)
+  "Code files (.go, .scm, .sh) under DIRS, relative to the repository root,
+outside lib/tests/ (whose literals describe the patterns searched for): git's
+tracked list in a checkout, else a walk of the tree."
+  (define (code-file? f)
+    (and (not (string-prefix? "lib/tests/" f))
+         (or (string-suffix? ".go" f) (string-suffix? ".scm" f)
+             (string-suffix? ".sh" f))))
+  (filter code-file?
+          (if (in-git-checkout?)
+              (with-cwd repository-root
+                (lambda ()
+                  (string-split
+                   (string-trim-right
+                    (car (apply command-output "git" "ls-files" dirs))
+                    #\newline)
+                   #\newline)))
+              (append-map
+               (lambda (dir)
+                 (let walk ((rel dir))
+                   (let ((info (false-if-exception (lstat (repo rel)))))
+                     (cond ((not info) '())
+                           ((eq? (stat:type info) 'directory)
+                            (append-map
+                             (lambda (n) (walk (string-append rel "/" n)))
+                             (scandir (repo rel)
+                                      (lambda (n)
+                                        (not (member n '("." "..")))))))
+                           (else (list rel))))))
+               dirs))))
+
+(define (runs-verifier-through-bash? text)
+  "True when a line of TEXT names bash and, after it, the verifier."
+  (any (lambda (line)
+         (let ((at (string-contains line "bash")))
+           (and at
+                (or (string-contains line "verify-guix-install" at)
+                    (string-contains line "$VERIFY_SCRIPT" at)))))
+       (string-split text #\newline)))
+
+(check "lib/recovery-complete-install.sh is not tracked"
+       (if (in-git-checkout?)
+           (with-cwd repository-root
+             (lambda ()
+               (equal? (command-output "git" "ls-files"
+                                       "lib/recovery-complete-install.sh")
+                       (cons "" 0))))
+           (not (file-exists? (repo "lib/recovery-complete-install.sh")))))
+(check "cmd/recovery/main.go names verify-guix-install.scm"
+       (string-contains (file-text (repo "cmd/recovery/main.go"))
+                        "verify-guix-install.scm"))
+(let ((offenders (filter (lambda (f)
+                           (runs-verifier-through-bash? (file-text (repo f))))
+                         (code-files-under '("lib" "cmd")))))
+  (check "no tracked file under lib/ or cmd/ runs the verifier through bash"
+         (null? offenders) offenders))
 
 (define (tree-files)
   "The files of the checkout to copy: git's list when available."

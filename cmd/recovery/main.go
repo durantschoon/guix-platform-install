@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,9 +41,15 @@ func main() {
 		fmt.Println()
 	}
 
-	if err := runRecovery(retryCount); err != nil {
-		fmt.Printf("\n[ERROR] Recovery failed: %v\n", err)
-		os.Exit(1)
+	username, err := runRecovery(retryCount)
+	if err != nil {
+		// errRetryCompleted: a re-executed copy of this tool finished the
+		// recovery (and printed its own completion and reboot prompt); do
+		// not repeat them here.
+		if !errors.Is(err, errRetryCompleted) {
+			fmt.Printf("\n[ERROR] Recovery failed: %v\n", err)
+		}
+		os.Exit(exitStatusFor(err))
 	}
 
 	fmt.Println()
@@ -57,17 +66,193 @@ func main() {
 	fmt.Println("  2. Reboot:")
 	fmt.Println("     reboot")
 	fmt.Println()
+	fmt.Println("After first boot:")
+	fmt.Printf("  - Log in with username: %s\n", username)
+	fmt.Println("  - Run: ~/guix-customize/customize")
+	fmt.Println("  - For Pop!_OS: Press F12 at boot or select from GRUB menu")
+	fmt.Println()
+
+	if err := promptRebootNow(); err != nil {
+		fmt.Printf("\n[ERROR] %v\n", err)
+		os.Exit(1)
+	}
 }
 
-func runRecovery(retryCount int) error {
+// guixISOMarker is the file whose absence means this is not the Guix ISO.
+const guixISOMarker = "/run/current-system/profile/bin/guix"
+
+// Seams: package-level hooks the tests replace. Each defaults to the real
+// behaviour, so the tool itself never sees anything else.
+var (
+	// isoMarkerPath is the file requireGuixISO checks for.
+	isoMarkerPath = guixISOMarker
+	// verifyMountsStep is the first step after the ISO guard.
+	verifyMountsStep = verifyMounts
+	// downloadCustomizationTools fetches the customize tree into the user's home.
+	downloadCustomizationTools = lib.DownloadCustomizationTools
+	// runCommand runs a command, discarding its output.
+	runCommand = func(name string, args ...string) error {
+		return exec.Command(name, args...).Run()
+	}
+	// bootDir is where the installed kernel and initrd are looked for.
+	bootDir = "/mnt/boot"
+	// verifyScriptPath is the comprehensive verifier installed on the ISO.
+	verifyScriptPath = "/root/verify-guix-install.scm"
+	// runVerifier runs the verifier on this terminal.
+	runVerifier = func(path string) error {
+		cmd := exec.Command(path)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+	// reexecStep re-runs the recovery with the next attempt number.
+	reexecStep = reexecRecovery
+)
+
+// exitStatusFor maps runRecovery's error to the process exit status: 0 for
+// success or a retry that completed the recovery, 1 for any failure.
+func exitStatusFor(err error) int {
+	if err == nil || errors.Is(err, errRetryCompleted) {
+		return 0
+	}
+	return 1
+}
+
+// errRetryCompleted reports that a re-executed copy of this tool ran the
+// recovery to a successful end, so the calling copy has nothing left to do.
+var errRetryCompleted = errors.New("recovery completed by a retry")
+
+// requireGuixISO refuses to run anywhere but the Guix ISO, where guixPath
+// (normally guixISOMarker) exists.
+func requireGuixISO(guixPath string) error {
+	if _, err := os.Stat(guixPath); err != nil {
+		return fmt.Errorf("not running on Guix ISO (%s not found) - cannot continue", guixPath)
+	}
+	return nil
+}
+
+// presentChannelsPath returns path when it is an existing regular file and ""
+// otherwise. lib.GetChannelsPath falls back to /tmp/channels.scm whether or
+// not that file exists; a missing channels file means a free-software
+// (non-time-machine) install.
+func presentChannelsPath(path string) string {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		return path
+	}
+	return ""
+}
+
+// customizeChownArgs is the chroot command that gives the user the
+// customization tools downloaded into their home directory.
+func customizeChownArgs(username string) []string {
+	return []string{"chroot", "/mnt", "/run/current-system/profile/bin/chown", "-R",
+		username + ":users", "/home/" + username + "/guix-customize"}
+}
+
+// installCustomizationTools downloads the customize tree into the user's
+// home and then gives it to the user with chown -R inside /mnt. Neither
+// failure fails the recovery. The chown runs whenever username is non-empty,
+// even when the tree was already there; the bash ran it only when it had
+// just created guix-customize. Re-owning the user's own tree is harmless.
+func installCustomizationTools(platform, username string) {
+	if err := downloadCustomizationTools(platform, username); err != nil {
+		fmt.Printf("[WARN] Failed to download customization tools: %v\n", err)
+		fmt.Println("You can download manually after first boot.")
+	}
+	if username != "" {
+		// Ignore failure, as the bash did (|| true)
+		chown := customizeChownArgs(username)
+		runCommand(chown[0], chown[1:]...)
+	}
+}
+
+// retryRecovery re-runs the whole recovery through reexec with the next
+// attempt number, or fails once maxRetryAttempts attempts have been made.
+// On a successful re-run it returns errRetryCompleted.
+func retryRecovery(retryCount int, reexec func(nextAttempt int) error) error {
+	if retryCount >= maxRetryAttempts {
+		return fmt.Errorf("recovery failed after %d attempts", maxRetryAttempts)
+	}
+	nextAttempt := retryCount + 1
+	fmt.Printf("Automatically retrying recovery (attempt %d/%d)...\n", nextAttempt, maxRetryAttempts)
+	fmt.Println()
+	if err := reexec(nextAttempt); err != nil {
+		return fmt.Errorf("retry failed: %w", err)
+	}
+	return errRetryCompleted
+}
+
+// reexecRecovery runs this executable again with RECOVERY_RETRY_COUNT set to
+// nextAttempt, on the same terminal.
+func reexecRecovery(nextAttempt int) error {
+	os.Setenv("RECOVERY_RETRY_COUNT", fmt.Sprintf("%d", nextAttempt))
+	executable, _ := os.Executable()
+	cmd := exec.Command(executable)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// rebootAnswerIsYes matches the answer to "Unmount and reboot now? [y/N]":
+// exactly "y" or "Y" (the line without its newline), as bash's ^[Yy]$ did.
+func rebootAnswerIsYes(line string) bool {
+	line = strings.TrimSuffix(line, "\n")
+	return line == "y" || line == "Y"
+}
+
+// offerReboot asks "Unmount and reboot now? [y/N]", reading the answer from
+// input. On yes it runs sync, umount -R /mnt and reboot through run,
+// stopping at the first failure; otherwise it prints how to do it by hand.
+func offerReboot(input io.Reader, run func(name string, args ...string) error) error {
+	fmt.Print("Unmount and reboot now? [y/N] ")
+	line, _ := bufio.NewReader(input).ReadString('\n')
+	if !rebootAnswerIsYes(line) {
+		fmt.Println()
+		fmt.Println("Remember to unmount before rebooting:")
+		fmt.Println("  sync && umount -R /mnt && reboot")
+		return nil
+	}
+	for _, command := range [][]string{{"sync"}, {"umount", "-R", "/mnt"}, {"reboot"}} {
+		if err := run(command[0], command[1:]...); err != nil {
+			return fmt.Errorf("%s failed: %w", strings.Join(command, " "), err)
+		}
+	}
+	return nil
+}
+
+// promptRebootNow offers the reboot on /dev/tty (not stdin, which may be
+// redirected). Without a terminal it only prints the manual steps.
+func promptRebootNow() error {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		fmt.Println("Remember to unmount before rebooting:")
+		fmt.Println("  sync && umount -R /mnt && reboot")
+		return nil
+	}
+	defer tty.Close()
+	return offerReboot(tty, func(name string, args ...string) error {
+		cmd := exec.Command(name, args...)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	})
+}
+
+func runRecovery(retryCount int) (string, error) {
+	// Refuse to run anywhere but the Guix ISO
+	if err := requireGuixISO(isoMarkerPath); err != nil {
+		return "", err
+	}
+
 	// Step 1: Verify mounts
-	if err := verifyMounts(); err != nil {
-		return fmt.Errorf("mount verification failed: %w", err)
+	if err := verifyMountsStep(); err != nil {
+		return "", fmt.Errorf("mount verification failed: %w", err)
 	}
 
 	// Step 2: Verify config exists
 	if err := verifyConfig(); err != nil {
-		return fmt.Errorf("config verification failed: %w", err)
+		return "", fmt.Errorf("config verification failed: %w", err)
 	}
 
 	// Step 3: Detect platform
@@ -76,13 +261,13 @@ func runRecovery(retryCount int) error {
 	// Step 4: Check installation state
 	state, err := checkInstallationState()
 	if err != nil {
-		return fmt.Errorf("failed to check installation state: %w", err)
+		return "", fmt.Errorf("failed to check installation state: %w", err)
 	}
 
 	// Step 5: Run system init if needed
 	if state.NeedSystemInit {
 		if err := runSystemInit(platform); err != nil {
-			return fmt.Errorf("system init failed: %w", err)
+			return "", fmt.Errorf("system init failed: %w", err)
 		}
 	} else {
 		fmt.Println()
@@ -121,11 +306,8 @@ func runRecovery(retryCount int) error {
 		}
 	}
 
-	// Step 7: Download customization tools
-	if err := lib.DownloadCustomizationTools(platform, username); err != nil {
-		fmt.Printf("[WARN] Failed to download customization tools: %v\n", err)
-		fmt.Println("You can download manually after first boot.")
-	}
+	// Step 7: Download customization tools and give them to the user
+	installCustomizationTools(platform, username)
 
 	// Step 8: Configure dual-boot GRUB (if framework-dual)
 	if platform == "framework-dual" {
@@ -142,10 +324,10 @@ func runRecovery(retryCount int) error {
 
 	// Step 10: Final verification
 	if err := runFinalVerification(retryCount); err != nil {
-		return err
+		return username, err
 	}
 
-	return nil
+	return username, nil
 }
 
 type installationState struct {
@@ -205,7 +387,7 @@ func detectPlatform() string {
 	}
 
 	// Check for channels.scm (framework-dual/framework use nonguix)
-	channelsPath := lib.GetChannelsPath()
+	channelsPath := presentChannelsPath(lib.GetChannelsPath())
 	if channelsPath != "" {
 		return "framework-dual"
 	}
@@ -317,7 +499,7 @@ func runSystemInit(platform string) error {
 	}
 
 	// Check if we should use time-machine (has channels.scm)
-	channelsPath := lib.GetChannelsPath()
+	channelsPath := presentChannelsPath(lib.GetChannelsPath())
 	useTimeMachine := channelsPath != ""
 
 	// Platform is already provided as parameter for tracking purposes
@@ -437,8 +619,8 @@ func runFinalVerification(retryCount int) error {
 	fmt.Println()
 
 	// Always verify kernel/initrd are present (critical check)
-	kernels, _ := filepath.Glob("/mnt/boot/vmlinuz*")
-	initrds, _ := filepath.Glob("/mnt/boot/initrd*")
+	kernels, _ := filepath.Glob(filepath.Join(bootDir, "vmlinuz*"))
+	initrds, _ := filepath.Glob(filepath.Join(bootDir, "initrd*"))
 
 	kernelMissing := len(kernels) == 0
 	initrdMissing := len(initrds) == 0
@@ -479,39 +661,36 @@ func runFinalVerification(retryCount int) error {
 			fmt.Println("     cp -L $SYSTEM/kernel /mnt/boot/vmlinuz")
 			fmt.Println("     cp -L $SYSTEM/initrd /mnt/boot/initrd")
 			fmt.Println()
-			return fmt.Errorf("recovery failed after %d attempts", maxRetryAttempts)
 		}
 
-		// Increment retry counter and automatically retry
-		retryCount++
-		fmt.Printf("Automatically retrying recovery (attempt %d/%d)...\n", retryCount, maxRetryAttempts)
-		fmt.Println()
-
-		// Re-execute this program with incremented retry count
-		os.Setenv("RECOVERY_RETRY_COUNT", fmt.Sprintf("%d", retryCount))
-		executable, _ := os.Executable()
-		cmd := exec.Command(executable)
-		cmd.Stdin = os.Stdin
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("retry failed: %w", err)
-		}
-		return nil
+		// Automatically retry (re-execute with the next attempt number)
+		return retryRecovery(retryCount, reexecStep)
 	}
 
 	// Run comprehensive verification script if available
-	verifyScript := "/root/verify-guix-install.scm"
+	verifyScript := verifyScriptPath
 	if _, err := os.Stat(verifyScript); err == nil {
 		fmt.Println("Running comprehensive verification script...")
-		cmd := exec.Command(verifyScript)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
+		if err := runVerifier(verifyScript); err != nil {
 			fmt.Println()
 			fmt.Println("[WARN] Comprehensive verification found issues")
-			fmt.Println("Please review the output above")
-			// Don't fail here - kernel/initrd are present, which is the critical check
+			fmt.Println()
+			// The verifier exits 1 for "do not reboot": retry the recovery,
+			// and after maxRetryAttempts attempts fail instead of reporting
+			// the system ready to boot.
+			if retryCount >= maxRetryAttempts {
+				fmt.Println("========================================")
+				fmt.Printf("  RECOVERY FAILED AFTER %d ATTEMPTS\n", maxRetryAttempts)
+				fmt.Println("========================================")
+				fmt.Println()
+				fmt.Println("The recovery tool has been run", maxRetryAttempts, "times but verification")
+				fmt.Println("still fails. Manual intervention is required. DO NOT REBOOT.")
+				fmt.Println()
+				fmt.Println("Run the verification script manually to see details:")
+				fmt.Printf("  %s\n", verifyScript)
+				fmt.Println()
+			}
+			return retryRecovery(retryCount, reexecStep)
 		} else {
 			fmt.Println("[OK] Comprehensive verification passed")
 		}

@@ -165,7 +165,7 @@
           (display "========================================\n\n")
           (display "Critical files are missing. DO NOT REBOOT.\n\n")
           (display "Please run the recovery script:\n")
-          (display "  /root/recovery-complete-install.sh\n\n")
+          (display "  /root/recovery-complete-install\n\n")
           (exit 1))
         (begin
           (display "========================================\n")

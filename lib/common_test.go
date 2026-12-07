@@ -1382,3 +1382,63 @@ func TestNoGoSourceNamesVerifyGuixInstallSh(t *testing.T) {
 		}
 	}
 }
+
+// TestNoGoSourceNamesRecoveryCompleteInstallSh: the bash recovery script is
+// retired; install step 4 builds the Go recovery tool (cmd/recovery) to
+// /root/recovery-complete-install, with no extension. No Go source names the
+// old .sh path, and each platform's step 4 builds to the new one.
+func TestNoGoSourceNamesRecoveryCompleteInstallSh(t *testing.T) {
+	oldName := "recovery-complete-install" + ".sh" // split so this file does not match
+	var goFiles []string
+	rootFiles, err := filepath.Glob(filepath.Join("..", "*.go"))
+	if err != nil {
+		t.Fatalf("glob repository root: %v", err)
+	}
+	goFiles = append(goFiles, rootFiles...)
+	dirs, err := filepath.Glob(filepath.Join("..", "framework*"))
+	if err != nil {
+		t.Fatalf("glob framework dirs: %v", err)
+	}
+	dirs = append(dirs, filepath.Join("..", "lib"), filepath.Join("..", "cmd"), filepath.Join("..", "cloudzy"))
+	for _, dir := range dirs {
+		err := filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
+			if !info.IsDir() && strings.HasSuffix(path, ".go") {
+				goFiles = append(goFiles, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("walk %s: %v", dir, err)
+		}
+	}
+	if len(goFiles) < 10 {
+		t.Fatalf("found only %d Go files; the scan is not looking where it should", len(goFiles))
+	}
+	for _, path := range goFiles {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if strings.Contains(string(content), oldName) {
+			t.Errorf("%s still names %s", path, oldName)
+		}
+	}
+
+	wantLine := `recoveryPath := "/root/recovery-complete-install"`
+	for _, platform := range []string{"cloudzy", "framework", "framework-dual"} {
+		path := filepath.Join("..", platform, "install", "04-system-init.go")
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if count := strings.Count(string(content), wantLine); count != 1 {
+			t.Errorf("%s: %q appears %d times, want 1", path, wantLine, count)
+		}
+		if strings.Count(string(content), "recoveryPath :=") != 1 {
+			t.Errorf("%s: want exactly one recoveryPath assignment", path)
+		}
+	}
+}

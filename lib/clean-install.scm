@@ -25,7 +25,7 @@
     ("=== Compiled Binaries and Helper Scripts ==="
      "/root/run-remote-steps"
      "/root/guix-init-time-machine.sh"
-     "/root/recovery-complete-install.sh")
+     "/root/recovery-complete-install")
     ("=== Installation Logs ==="
      "/tmp/guix-install.log")))
 
@@ -41,7 +41,7 @@ Files that will be removed:
   - /root/bootstrap.sh (alternative name, if present)
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
-  - /root/recovery-complete-install.sh (recovery script)
+  - /root/recovery-complete-install (recovery script)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:

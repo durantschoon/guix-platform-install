@@ -55,12 +55,6 @@ echo "$hash  lib/clean-install.scm" >> "$MANIFEST_FILE"
 hash=$(shasum -a 256 lib/verify-guix-install.scm | awk '{print $1}')
 echo "$hash  lib/verify-guix-install.scm" >> "$MANIFEST_FILE"
 
-# Recovery script (installation recovery tool)
-if [ -f lib/recovery-complete-install.sh ]; then
-    hash=$(shasum -a 256 lib/recovery-complete-install.sh | awk '{print $1}')
-    echo "$hash  lib/recovery-complete-install.sh" >> "$MANIFEST_FILE"
-fi
-
 # ISO artifacts fix script (one-time fix for existing installations)
 if [ -f lib/fix-iso-artifacts.sh ]; then
     hash=$(shasum -a 256 lib/fix-iso-artifacts.sh | awk '{print $1}')
