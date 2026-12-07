@@ -414,26 +414,31 @@ base name, or \"\" to keep the current font.  Ends the run at end of input."
 
 (define (current-console-font)
   "`showconsolefont 2>/dev/null | head -1 | awk '{print $NF}'', when
-showconsolefont is on PATH; \"\" otherwise.  Under the bash's pipefail and
-set -e, a failing showconsolefont ended the script silently with its
-status; so does this."
+showconsolefont is on PATH and succeeds; \"\" (current font unknown)
+otherwise.  The bash's pipefail and set -e ended the whole install when
+showconsolefont failed; the font is cosmetic, so a failure now only means
+the current font is unknown (fixed 2026-12-07)."
   (if (not (on-path? "showconsolefont"))
       ""
       (let ((result (with-stderr-discarded
                      (lambda () (capture (list "showconsolefont"))))))
-        (unless (zero? (cdr result)) (bail (cdr result)))
-        (let* ((text (car result))
+        (if (not (zero? (cdr result)))
+            ""
+            (let* ((text (car result))
                (first-line (let ((nl (string-index text #\newline)))
                              (if nl (substring text 0 nl) text)))
                (fields (whitespace-fields first-line)))
-          (cond
-           ((string-null? first-line) "")
-           ((null? fields) first-line)
-           (else (last fields)))))))
+              (cond
+               ((string-null? first-line) "")
+               ((null? fields) first-line)
+               (else (last fields))))))))
 
 (define (console-font-setup usebigfont font-dir read-port)
   "The bash USEBIGFONT block.  Return #t when the user was asked to choose
-a font (bash STDIN_VERIFIED), #f otherwise."
+a font (bash STDIN_VERIFIED), #f otherwise.  With no font of size 16 or
+more to offer, nobody is asked: it warns, keeps the current font and
+returns #f, so the caller still runs its stdin check (the bash ended the
+install there with `SELECTED_FONT: unbound variable'; fixed 2026-12-07)."
   (cond
    ((string=? usebigfont "0")
     (say "USEBIGFONT=0: Keeping current font (skipping font change)")
@@ -475,25 +480,25 @@ a font (bash STDIN_VERIFIED), #f otherwise."
                       (say "  [INFO] Current font appears to be already large: " current)
                       (say "  Skipping font selection (already using a suitable font)")
                       (newline))
-                    (begin
+                    (let ((fonts (large-font-names font-dir)))
                       (newline)
                       (say "  [WARN] Font '" font-name "' not found in " font-dir)
                       (newline)
-                      (say "  Please choose a font from the list below, or keep the current font:")
-                      (newline)
-                      (set! verified #t)
-                      (let ((fonts (large-font-names font-dir)))
-                        (when (null? fonts)
-                          ;; The bash then tested $SELECTED_FONT, which was
-                          ;; never set: `set -u' ended the script, status 1.
-                          (warn-line "bootstrap-installer: SELECTED_FONT: unbound variable")
-                          (bail 1))
-                        (let ((selected (choose-font fonts read-port)))
-                          (unless (string-null? selected)
-                            (let ((file (find-font font-dir selected)))
-                              (if (and file (on-path? "setfont"))
-                                  (set-font file)
-                                  (say "  [WARN] Could not set selected font")))))))))))))
+                      (if (null? fonts)
+                          ;; Nothing to choose from: keep the font and go on
+                          ;; (the bash crashed here under set -u).  verified
+                          ;; stays #f, since nobody was asked anything.
+                          (say "  [WARN] No console font of size 16 or more found; keeping the current font")
+                          (begin
+                            (say "  Please choose a font from the list below, or keep the current font:")
+                            (newline)
+                            (set! verified #t)
+                            (let ((selected (choose-font fonts read-port)))
+                              (unless (string-null? selected)
+                                (let ((file (find-font font-dir selected)))
+                                  (if (and file (on-path? "setfont"))
+                                      (set-font file)
+                                      (say "  [WARN] Could not set selected font"))))))))))))))
       (newline)
       verified))))
 

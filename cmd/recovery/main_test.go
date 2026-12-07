@@ -449,3 +449,170 @@ func TestRunRecoveryCallsInstallCustomizationTools(t *testing.T) {
 		t.Fatal("runRecovery calls the download directly, bypassing the chown")
 	}
 }
+
+// TestReadContinueAnswer: only "n" or "N" cancels; an empty line, "y", any
+// other text and end of input continue ([Y/n]).
+func TestReadContinueAnswer(t *testing.T) {
+	cases := []struct {
+		input string
+		want  bool
+	}{
+		{"n\n", false},
+		{"N\n", false},
+		{"  n \n", false},
+		{"n", false},
+		{"\n", true},
+		{"y\n", true},
+		{"Y\n", true},
+		{"no\n", true},
+		{"maybe\n", true},
+		{"", true},
+	}
+	for _, tc := range cases {
+		if got := readContinueAnswer(strings.NewReader(tc.input)); got != tc.want {
+			t.Errorf("readContinueAnswer(%q) = %v, want %v", tc.input, got, tc.want)
+		}
+	}
+}
+
+// TestReadUsernameAnswer: the answer is trimmed; an empty answer, a blank
+// one and end of input are errNoUsername.
+func TestReadUsernameAnswer(t *testing.T) {
+	for _, input := range []string{"alice\n", "  alice \t\n", "alice", "alice\nbob\n"} {
+		got, err := readUsernameAnswer(strings.NewReader(input))
+		if err != nil || got != "alice" {
+			t.Errorf("readUsernameAnswer(%q) = %q, %v; want \"alice\", nil", input, got, err)
+		}
+	}
+	for _, input := range []string{"\n", "   \n", ""} {
+		got, err := readUsernameAnswer(strings.NewReader(input))
+		if !errors.Is(err, errNoUsername) || got != "" {
+			t.Errorf("readUsernameAnswer(%q) = %q, %v; want \"\", errNoUsername", input, got, err)
+		}
+	}
+	if want := "could not detect username from config.scm and none was entered"; errNoUsername.Error() != want {
+		t.Errorf("errNoUsername = %q, want %q", errNoUsername.Error(), want)
+	}
+}
+
+// terminalWith makes openTerminal return a terminal holding input.
+func terminalWith(t *testing.T, input string) {
+	t.Helper()
+	swap(t, &openTerminal, func() (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader(input)), nil
+	})
+}
+
+// TestStartRecovery: the Continue step main runs. Without a terminal it
+// cancels with exit status 1; "n" cancels with 0; an empty answer or end of
+// input go on; a retry goes on without opening the terminal.
+func TestStartRecovery(t *testing.T) {
+	swap(t, &openTerminal, func() (io.ReadCloser, error) {
+		return nil, errors.New("open /dev/tty: no such device or address")
+	})
+	var proceed bool
+	var status int
+	output := captureStdout(t, func() { proceed, status = startRecovery(0) })
+	if proceed || status != 1 {
+		t.Fatalf("no terminal: proceed %v, status %d; want false, 1", proceed, status)
+	}
+	if !strings.Contains(output, "No terminal to confirm on; recovery cancelled.\n") {
+		t.Fatalf("no terminal: output lacks the cancel message:\n%s", output)
+	}
+
+	terminalWith(t, "n\n")
+	output = captureStdout(t, func() { proceed, status = startRecovery(0) })
+	if proceed || status != 0 || !strings.Contains(output, "Recovery cancelled.\n") {
+		t.Fatalf("answer n: proceed %v, status %d, output:\n%s", proceed, status, output)
+	}
+
+	for _, input := range []string{"\n", "", "y\n"} {
+		terminalWith(t, input)
+		captureStdout(t, func() { proceed, status = startRecovery(0) })
+		if !proceed || status != 0 {
+			t.Fatalf("answer %q: proceed %v, status %d; want true, 0", input, proceed, status)
+		}
+	}
+
+	swap(t, &openTerminal, func() (io.ReadCloser, error) {
+		t.Fatal("a retry opened the terminal")
+		return nil, nil
+	})
+	output = captureStdout(t, func() { proceed, status = startRecovery(1) })
+	if !proceed || status != 0 || !strings.Contains(output, "Automatically continuing (retry attempt 1/3)") {
+		t.Fatalf("retry: proceed %v, status %d, output:\n%s", proceed, status, output)
+	}
+}
+
+// TestMainUsesStartRecovery: the wiring. main must decide through
+// startRecovery and exit with the status it returns.
+func TestMainUsesStartRecovery(t *testing.T) {
+	source, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	start := strings.Index(text, "func main() {")
+	if start < 0 {
+		t.Fatal("main not found in main.go")
+	}
+	end := strings.Index(text[start:], "\n}\n")
+	body := text[start : start+end]
+	if !strings.Contains(body, "if proceed, status := startRecovery(retryCount); !proceed {\n\t\tos.Exit(status)") {
+		t.Fatal("main does not exit with startRecovery's status")
+	}
+}
+
+// TestDetectUsernameFallback: a config.scm with no (name "...") falls back
+// to the prompt on the terminal. The typed name is trimmed; no terminal or
+// an empty answer is errNoUsername, which makes runRecovery skip the
+// password step.
+func TestDetectUsernameFallback(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.scm")
+	if err := os.WriteFile(config, []byte("(operating-system (host-name \"guix\"))\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	swap(t, &usernameConfigPath, config)
+
+	terminalWith(t, "  bob \n")
+	var got string
+	var err error
+	captureStdout(t, func() { got, err = detectUsername() })
+	if err != nil || got != "bob" {
+		t.Fatalf("typed bob: got %q, %v", got, err)
+	}
+
+	terminalWith(t, "\n")
+	captureStdout(t, func() { got, err = detectUsername() })
+	if !errors.Is(err, errNoUsername) || got != "" {
+		t.Fatalf("empty answer: got %q, %v; want errNoUsername", got, err)
+	}
+
+	swap(t, &openTerminal, func() (io.ReadCloser, error) { return nil, errors.New("no tty") })
+	captureStdout(t, func() { got, err = detectUsername() })
+	if !errors.Is(err, errNoUsername) || got != "" {
+		t.Fatalf("no terminal: got %q, %v; want errNoUsername", got, err)
+	}
+}
+
+// TestRecoverySourceReadsNoStdin: no fmt.Scanln in main.go, and the only
+// os.Stdin is the re-exec handing its stdin to the child process.
+func TestRecoverySourceReadsNoStdin(t *testing.T) {
+	source, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(source)
+	if strings.Contains(text, "fmt.Scanln") {
+		t.Error("main.go calls fmt.Scanln")
+	}
+	var lines []string
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "os.Stdin") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	if want := []string{"cmd.Stdin = os.Stdin"}; !reflect.DeepEqual(lines, want) {
+		t.Errorf("os.Stdin lines = %q, want %q", lines, want)
+	}
+}

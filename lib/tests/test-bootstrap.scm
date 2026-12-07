@@ -18,6 +18,18 @@
 ;;; frozen output is the self-check line after the hash confirmation
 ;;; (with-self-line).
 ;;;
+;;; Since 2026-12-07 two font paths no longer match the bash, because the
+;;; bash ended the whole install over a cosmetic console font (see "Fixed
+;;; bash bugs" in lib/bootstrap-installer_purpose.txt):
+;;;   - no font of size 16 or more: the bash died with `SELECTED_FONT:
+;;;     unbound variable' (set -u), status 1; the port warns, keeps the
+;;;     current font and goes on;
+;;;   - a failing showconsolefont: the bash died with its status (pipefail,
+;;;     set -e); the port treats the current font as unknown and shows the
+;;;     font list.
+;;; Their frozen bash results (crash-small, crash-scf) were removed; section 4
+;;; checks the fixed behaviour against the frozen runs it now matches.
+;;;
 ;;; Offline: no network, no /root, /tmp/go-*, setfont or sudo.  PATH is set
 ;;; here; curl, go, sudo, setfont and showconsolefont are shims written into
 ;;; the temporary root.  The go shim writes a fake run-remote-steps (a sh
@@ -1915,39 +1927,6 @@ GOCACHE=@ROOT@/tmp/go-cache
 GOTMPDIR=@ROOT@/tmp/go-tmp
 hash-to-words: executable
 ")
-    (crash-small
-     #:status 1
-     #:ran #f
-     #:copies ()
-     #:go ""
-     #:font "showconsolefont 
-"
-     #:curl ""
-     #:stdout "=== Guix Installer Bootstrap ===
-Repository: durantschoon/guix-platform-install
-Reference: main
-
-Setting larger console font (USEBIGFONT enabled)...
-
-  [WARN] Font 'nosuch' not found in @ROOT@/run/current-system/profile/share/consolefonts
-
-  Please choose a font from the list below, or keep the current font:
-
-")
-    (crash-scf
-     #:status 3
-     #:ran #f
-     #:copies ()
-     #:go ""
-     #:font "showconsolefont 
-"
-     #:curl ""
-     #:stdout "=== Guix Installer Bootstrap ===
-Repository: durantschoon/guix-platform-install
-Reference: main
-
-Setting larger console font (USEBIGFONT enabled)...
-")
     ))
 
 (define (frozen name key)
@@ -2084,16 +2063,55 @@ STDOUT-OF), exit status, and the files and shim calls."
 (expect-bash "font directory missing" 'font-nodir
              (run-scm #:env '(("USEBIGFONT" . "1")) #:input "\ny"))
 
-;;; The two bash crash paths, ported as they are (see the purpose file).
+;;; The two paths where the bash ended the install over the font (fixed
+;;; 2026-12-07; see the header).  Both now run to the end.
+
+;;; No font of size 16 or more: a warning, the current font kept, and then
+;;; the stdin check and the rest of the happy path, exactly as happy-zero
+;;; (nobody was asked to choose, so console-font-setup returns #f).  The one
+;;; other difference from happy-zero is the showconsolefont call.
+(define no-large-font-lines
+  "Setting larger console font (USEBIGFONT enabled)...
+
+  [WARN] Font 'nosuch' not found in @ROOT@/run/current-system/profile/share/consolefonts
+
+  [WARN] No console font of size 16 or more found; keeping the current font
+
+")
+
 (let ((result (run-scm #:fonts 'small #:env '(("USEBIGFONT" . "nosuch")) #:input "\ny")))
-  (expect-bash "crash: no font of size 16 or more (set -u)" 'crash-small result)
-  (check "crash: no font of size 16 or more: names SELECTED_FONT on stderr"
-         (string-contains (assq-ref result 'stderr) "SELECTED_FONT: unbound variable")
+  (check-equal "no font of size 16 or more: stdout is happy-zero's with the font lines"
+               (assq-ref result 'stdout)
+               (with-self-line
+                (replace-all (frozen 'happy-zero #:stdout)
+                             "Reference: main\n\nTesting stdin"
+                             (string-append "Reference: main\n\n" no-large-font-lines
+                                            "Testing stdin"))))
+  (check-equal "no font of size 16 or more: /root copies, go, font and curl calls"
+               (list (assq-ref result 'copies) (assq-ref result 'go)
+                     (assq-ref result 'font) (assq-ref result 'curl)
+                     (assq-ref result 'tmpdir-left))
+               (list (frozen 'happy-zero #:copies) (frozen 'happy-zero #:go)
+                     "showconsolefont \n" (frozen 'happy-zero #:curl) '()))
+  (check "no font of size 16 or more: the run goes on to the end, exit 0"
+         (and (assq-ref result 'ran) (eqv? (assq-ref result 'status) 0)))
+  (check "no font of size 16 or more: stdout has the [WARN] line"
+         (string-contains (assq-ref result 'stdout)
+                          "  [WARN] No console font of size 16 or more found; keeping the current font\n"))
+  (check "no font of size 16 or more: stderr has no SELECTED_FONT"
+         (not (string-contains (assq-ref result 'stderr) "SELECTED_FONT"))
          (assq-ref result 'stderr)))
-(expect-bash "crash: showconsolefont fails (pipefail, set -e)" 'crash-scf
-             (run-scm #:fonts 'nosolar
-                      #:env '(("USEBIGFONT" . "nosuch") ("FAKE_SCF_STATUS" . "3"))
-                      #:input "\ny"))
+
+;;; showconsolefont fails: the current font is unknown, so the font list is
+;;; shown; keeping the current font gives exactly font-keep.
+(let ((result (run-scm #:fonts 'nosolar
+                       #:env '(("USEBIGFONT" . "nosuch") ("FAKE_SCF_STATUS" . "3"))
+                       #:input "4\ny")))
+  (expect-bash "showconsolefont fails: the font list, then as font-keep" 'font-keep result)
+  (check "showconsolefont fails: the run reaches the font list and finishes, exit 0"
+         (and (string-contains (assq-ref result 'stdout) "Available large fonts (size >= 16):")
+              (assq-ref result 'ran)
+              (eqv? (assq-ref result 'status) 0))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; 5. Self-check

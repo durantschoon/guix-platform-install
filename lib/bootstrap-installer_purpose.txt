@@ -155,17 +155,32 @@ Ported as they are (not fixed here)
 -----------------------------------
 
 - curl -k on the tarball download.
-- With USEBIGFONT naming a missing font, no solar24x32 fallback and no font
-  of size 16 or more in the font directory, the bash tested $SELECTED_FONT,
-  which was never set, and `set -u' ended it with status 1 after printing
-  the "Please choose a font" header.  Same here, with
-  "bootstrap-installer: SELECTED_FONT: unbound variable" on stderr.
-- If showconsolefont is on PATH and fails, `pipefail' and `set -e' ended
-  the bash silently with showconsolefont's status.  Same here.
 - If ./hash-to-words exists but fails, the assignment ended the bash with
   its status; if it prints fewer than three words, `set -u' ended it with
   status 1.  Same here.
 - A failing sha256sum (unreadable file) ends the run with its status.
+
+Fixed bash bugs (2026-12-07)
+----------------------------
+
+The console font is cosmetic, so a font problem no longer ends the install.
+Both paths were ported as they were at first and frozen in the tests.
+
+- No font of size 16 or more.  With USEBIGFONT naming a missing font, no
+  solar24x32 fallback and no font of size 16 or more in the font directory,
+  the bash tested $SELECTED_FONT, which was never set, and `set -u' ended
+  it with status 1 after printing the "Please choose a font" header.  Now
+  it prints "  [WARN] No console font of size 16 or more found; keeping the
+  current font" (instead of the "Please choose a font" header, since there
+  is no list) and goes on.  console-font-setup returns #f in that case:
+  its result is the bash STDIN_VERIFIED, and the caller runs the "Testing
+  stdin availability... Press Enter" check only when it is #f.  Nobody was
+  asked anything, so the terminal has not been shown to work, and the
+  check still has to run.
+- showconsolefont fails.  If showconsolefont is on PATH and fails,
+  `pipefail' and `set -e' ended the bash silently with showconsolefont's
+  status.  Now current-console-font returns "" (current font unknown), as
+  when showconsolefont is not on PATH, and the font list is shown.
 
 Deliberate small differences
 ----------------------------

@@ -16,6 +16,13 @@
 ;;; literals.  Paths in them are written as placeholders (@ROOT@, @HOME@,
 ;;; @DIR@) and backup timestamps as @TS@.
 ;;;
+;;; Since 2026-12-07 the clean-install literals no longer match the bash:
+;;; clean-install also removes /root/recovery-complete-install.sh, the
+;;; recovery script's old name, which a session started with an older
+;;; bootstrap still has (see lib/clean-install_purpose.txt).  Its banner
+;;; line, its removal line and the counts that follow from it are the
+;;; port's, not the bash's.
+;;;
 ;;; Offline: no network, no /boot, /mnt, /root, /tmp/channels.scm or
 ;;; ~/.config/guix.  HOME and PATH are set here; curl and guix are shimmed;
 ;;; the git repository downloaded from is a local bare repository built here.
@@ -185,6 +192,7 @@ Files that will be removed:
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
   - /root/recovery-complete-install (recovery script)
+  - /root/recovery-complete-install.sh (recovery script, old name)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -207,18 +215,20 @@ Starting cleanup...
 [REMOVED] @ROOT@/root/run-remote-steps
 [NOT FOUND] @ROOT@/root/guix-init-time-machine.sh
 [NOT FOUND] @ROOT@/root/recovery-complete-install
+[REMOVED] @ROOT@/root/recovery-complete-install.sh
 
 === Installation Logs ===
 [REMOVED] @ROOT@/tmp/guix-install.log
 
 === Cleanup Summary ===
-Removed: 4 files
+Removed: 5 files
 Not found: 4 files
 
 Files removed:
   - @ROOT@/mnt/etc/config.scm
   - @ROOT@/root/bootstrap-installer.sh
   - @ROOT@/root/run-remote-steps
+  - @ROOT@/root/recovery-complete-install.sh
   - @ROOT@/tmp/guix-install.log
 
 [OK] Cleanup complete!
@@ -245,6 +255,7 @@ Files that will be removed:
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
   - /root/recovery-complete-install (recovery script)
+  - /root/recovery-complete-install.sh (recovery script, old name)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -267,13 +278,14 @@ Starting cleanup...
 [NOT FOUND] @ROOT@/root/run-remote-steps
 [NOT FOUND] @ROOT@/root/guix-init-time-machine.sh
 [NOT FOUND] @ROOT@/root/recovery-complete-install
+[NOT FOUND] @ROOT@/root/recovery-complete-install.sh
 
 === Installation Logs ===
 [NOT FOUND] @ROOT@/tmp/guix-install.log
 
 === Cleanup Summary ===
 Removed: 0 files
-Not found: 8 files
+Not found: 9 files
 
 [OK] Cleanup complete!
 
@@ -299,6 +311,7 @@ Files that will be removed:
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
   - /root/recovery-complete-install (recovery script)
+  - /root/recovery-complete-install.sh (recovery script, old name)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -321,6 +334,7 @@ Files that will be removed:
   - /root/run-remote-steps (compiled installer binary)
   - /root/guix-init-time-machine.sh (helper script)
   - /root/recovery-complete-install (recovery script)
+  - /root/recovery-complete-install.sh (recovery script, old name)
   - /tmp/guix-install.log (installation log)
 
 WARNING: This will NOT remove:
@@ -332,7 +346,8 @@ WARNING: This will NOT remove:
 
 (let* ((root (make-temp-dir))
        (present '("/mnt/etc/config.scm" "/root/bootstrap-installer.sh"
-                  "/root/run-remote-steps" "/tmp/guix-install.log"))
+                  "/root/run-remote-steps" "/root/recovery-complete-install.sh"
+                  "/tmp/guix-install.log"))
        (absent '("/tmp/channels.scm" "/root/bootstrap.sh"
                  "/root/guix-init-time-machine.sh"
                  "/root/recovery-complete-install"))
@@ -360,11 +375,13 @@ WARNING: This will NOT remove:
                  (cdr result) (fill ci-frozen-remove "@ROOT@" root))
     (check "answer y: the listed files present are removed"
            (not (any (lambda (p) (file-exists? (string-append root p))) present)))
-    (check "answer y: a file not on the list is left" (file-exists? keep)))
+    (check "answer y: a file not on the list is left" (file-exists? keep))
+    (check "answer y: the old recovery script name, /root/recovery-complete-install.sh, is removed"
+           (not (file-exists? (string-append root "/root/recovery-complete-install.sh")))))
 
   (let ((result (run "YES\n")))
     (check-equal "second run (YES): exit status" (car result) 0)
-    (check-equal "second run: every file NOT FOUND, summary 0/8, as the bash"
+    (check-equal "second run: every file NOT FOUND, summary 0/9"
                  (cdr result) (fill ci-frozen-empty "@ROOT@" root))
     (check "second run: the unlisted file is still there" (file-exists? keep))
     (check "no file was created for the absent names"

@@ -25,9 +25,11 @@ critical-scripts list).  Every caller runs it directly, by its shebang; none
 runs it through bash.
 
 It is a line-for-line port of the bash lib/verify-guix-install.sh it
-replaced.  Its stdout, stderr and exit status are the bash's, byte for byte,
-quirks included; lib/tests/test-verify-guix-install.scm holds the bash's
-own output on 29 fixtures, frozen, and compares.
+replaced.  Its stdout, stderr and exit status were the bash's, byte for
+byte, quirks included; lib/tests/test-verify-guix-install.scm holds the
+bash's own output on its fixtures, frozen, and compares.  Since 2026-12-07
+two behaviours differ from the bash on purpose (see "Fixed bash bugs"
+below), and the frozen output records the fixed behaviour for them.
 
 Flow
 ----
@@ -42,8 +44,8 @@ Shell-equivalent helpers
   Each stands for one shell construct the bash used, named in its
   docstring: [ -f ], [ -d ], [ -e ], $( ) newline trimming, head -10,
   tail -1, awk '{print $4}', sed 's/G//', the sed that takes the text
-  between the last two double quotes, tr for ASCII case, the two grep -E
-  patterns, word splitting, `[ X -gt N ]' integer parsing and echo -e.
+  between the last two double quotes, tr for ASCII case, the grep -E
+  pattern of the VFS check, word splitting, `[ X -gt N ]' integer parsing and echo -e.
   The grep and sed patterns are written as string operations instead of
   Guile regexps: they are short, and this avoids any difference between
   the regex engine and grep's byte-wise matching.
@@ -80,8 +82,19 @@ check-file / check-pattern
 
 Sections, summary, exit status
   The bash's echo lines in the bash's order.  Summary: 0 with no errors
-  and no warnings, 0 with warnings only, 1 with errors (with the "Common
-  fixes" lines, which name a channels file for the framework platforms).
+  and no warnings ("[OK] ALL CHECKS PASSED"), 0 with warnings only
+  ("[WARN] PASSED WITH WARNINGS"), 1 with errors ("[ERROR] VERIFICATION
+  FAILED", with the "Common fixes" lines, which name a channels file for
+  the framework platforms).
+
+regular-user-line?
+  The User Accounts section lists the users whose /etc/passwd line has 7
+  fields, a home (field 6) under /home/ and a shell (field 7) that is
+  non-empty and whose basename is neither nologin nor false.  The basename
+  is what is compared because Guix writes the shell as a profile path,
+  /run/current-system/profile/bin/bash.  The rest of the section (order,
+  messages, the home-directory check, the warning when nobody is found) is
+  the bash's.
 
 main and the main guard
   Run the check and exit with its status, only when the file is run as a
@@ -102,10 +115,6 @@ Quirks kept as-is (the port must not change behaviour)
 - "~/channels.scm" is quoted in the platform and channel checks, so it
   names a directory literally called ~ under the current directory, not the
   home directory.  Only the "Common fixes" check (unquoted) uses $HOME.
-- Users are found with grep -E ':/home/.*:(bash|sh)', which needs a login
-  shell field that starts with bash or sh.  Guix writes a full path
-  (/run/current-system/profile/bin/bash), so on a real Guix system no user
-  is found and the check warns "No regular user accounts found".
 - The user list is word-split, so a user name with a space is two names.
 - Kernel arguments, hostname and timezone are read with grep on the first
   matching line, not by parsing Scheme: a commented-out line counts, and
@@ -120,6 +129,22 @@ Quirks kept as-is (the port must not change behaviour)
 - A non-integer df figure prints a "[: X: integer expression expected"
   line on stderr and then the low-disk warning (bash prints the same text
   prefixed with its script name and line number).
+
+Fixed bash bugs (2026-12-07)
+----------------------------
+
+- Users: the bash found them with grep -E ':/home/.*:(bash|sh)', which
+  needs a shell field that starts with bash or sh.  Guix writes a full
+  path (/run/current-system/profile/bin/bash), so on a real Guix system no
+  user was found, the check warned "No regular user accounts found" and the
+  verifier could never print ALL CHECKS PASSED.  regular-user-line? (above)
+  replaces the grep.
+- Summary: the bash printed U+2713, U+26A0 and U+2717 before the three
+  summary lines, which the Guix ISO console cannot show (CLAUDE.md, "Guix
+  ISO Terminal Limitations").  They are now "[OK]", "[WARN]" and "[ERROR]",
+  like every other line, with the same colours.  For ASCII input files the
+  verifier's output is now pure ASCII.  The UTF-8 port setup stays: it
+  still handles non-ASCII content the verifier reads.
 
 Known differences in edge cases nobody has hit
 ----------------------------------------------

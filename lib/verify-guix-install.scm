@@ -196,14 +196,19 @@ double quote."
                                 '("noatime" "defaults" "nosuid" "nodev" "ro"))
                  (loop (+ at 1))))))))
 
-(define (home-login-shell-line? line)
-  "grep -E ':/home/.*:(bash|sh)' on one line: after the first \":/home/\",
-some \":bash\" or \":sh\"."
-  (let ((at (string-contains line ":/home/")))
-    (and at
-         (contains-any? (substring line (+ at (string-length ":/home/")))
-                        '(":bash" ":sh"))
-         #t)))
+(define (regular-user-line? line)
+  "True when LINE, one /etc/passwd entry, is a regular user's: it has the
+7 colon-separated fields, its home (field 6) starts with \"/home/\", and its
+shell (field 7) is non-empty and its basename is neither nologin nor false.
+Guix writes the shell as a profile path such as
+/run/current-system/profile/bin/bash, so only the basename is compared."
+  (let ((fields (string-split line #\:)))
+    (and (= (length fields) 7)
+         (let ((home (list-ref fields 5))
+               (shell (list-ref fields 6)))
+           (and (string-prefix? "/home/" home)
+                (not (string-null? shell))
+                (not (member (basename shell) '("nologin" "false"))))))))
 
 (define (shell-words text)
   "Unquoted $VAR word splitting on the default IFS."
@@ -573,11 +578,12 @@ Production runs leave it empty."
     (if (regular-file? passwd)
         (begin
           (ok-line "Password file exists: " root "/etc/passwd")
-          ;; grep -E ':/home/.*:(bash|sh)' | cut -d: -f1, then $users unquoted
+          ;; The user names (field 1) of the regular-user lines, split on
+          ;; whitespace as the bash's unquoted $users was.
           (let ((users (shell-words
                         (string-join
                          (map (lambda (line) (car (string-split line #\:)))
-                              (filter home-login-shell-line?
+                              (filter regular-user-line?
                                       (text-lines (or (read-text passwd) ""))))
                          "\n"))))
             (if (pair? users)
@@ -654,13 +660,13 @@ Production runs leave it empty."
 
   (cond
    ((and (zero? errors) (zero? warnings))
-    (say-e green "\u2713 ALL CHECKS PASSED" no-colour)
+    (say-e green "[OK] ALL CHECKS PASSED" no-colour)
     (say)
     (say "Installation appears complete and healthy.")
     (say "System should be ready to boot.")
     0)
    ((zero? errors)
-    (say-e yellow "\u26a0 PASSED WITH WARNINGS" no-colour)
+    (say-e yellow "[WARN] PASSED WITH WARNINGS" no-colour)
     (say)
     (say "Errors: " (number->string errors))
     (say "Warnings: " (number->string warnings))
@@ -668,7 +674,7 @@ Production runs leave it empty."
     (say "Installation is likely OK, but review warnings above.")
     0)
    (else
-    (say-e red "\u2717 VERIFICATION FAILED" no-colour)
+    (say-e red "[ERROR] VERIFICATION FAILED" no-colour)
     (say)
     (say "Errors: " (number->string errors))
     (say "Warnings: " (number->string warnings))

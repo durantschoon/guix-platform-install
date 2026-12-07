@@ -21,6 +21,19 @@
 ;;; VERIFY_GUIX_INSTALL_CAPTURE to its path and this file prints a new
 ;;; frozen-bash instead of running the checks.  Normal runs need no bash.
 ;;;
+;;; Since 2026-12-07 the frozen results no longer equal the bash's in two
+;;; ways, because two bash bugs were fixed in the port (see "Fixed bash
+;;; bugs" in lib/verify-guix-install_purpose.txt), and a recapture from the
+;;; bash copy would undo both:
+;;;   - Users: the bash's grep -E ':/home/.*:(bash|sh)' never matched a Guix
+;;;     passwd line (its shell is /run/current-system/profile/bin/bash).
+;;;     The port lists every user with a /home/ home and a login shell, so
+;;;     each fixture with the healthy passwd now also lists alice, and the
+;;;     fixtures iso-only-system-accounts and iso-guix-users-only were added
+;;;     with the port's output.
+;;;   - Summary: the bash printed U+2713, U+26A0 and U+2717, which the ISO
+;;;     console cannot show; the port prints [OK], [WARN] and [ERROR].
+;;;
 ;;; Offline: nothing outside the temporary directory is read or written.
 ;;; PATH is a shim directory holding mountpoint, blkid, df and ls shims
 ;;; (small sh scripts driven by FAKE_* variables), a link to the real stat
@@ -223,9 +236,9 @@ echo \"<$line>\"
                        %base-file-systems)))
 ")
 
-;;; The bash finds users with grep -E ':/home/.*:(bash|sh)', which needs a
-;;; shell field starting with bash or sh.  A Guix shell field is a store or
-;;; profile path, so alice (the usual Guix entry) is not found; bob is.
+;;; alice is the usual Guix entry (a profile path as the shell); bob has a
+;;; bare "bash" shell, which the bash's grep needed.  Both are regular users.
+;;; root (home /root) and nobody (home /var/empty, nologin) are not.
 (define healthy-passwd
   "root:x:0:0:System administrator:/root:/run/current-system/profile/bin/bash
 alice:x:1000:998::/home/alice:/run/current-system/profile/bin/bash
@@ -334,6 +347,21 @@ entries /gnu/store gets.  CHANNELS? puts a channels.scm in SYSROOT/root."
 ")))
    (fixture "iso-no-user-with-password"
             #:add '(("/mnt/etc/passwd" . "root:x:0:0::/root:/run/current-system/profile/bin/bash
+")))
+   ;; Only accounts that are not regular users: under /home but with a
+   ;; nologin, false or empty shell, or not under /home.  None is listed.
+   (fixture "iso-only-system-accounts"
+            #:add '(("/mnt/etc/passwd" . "root:x:0:0::/root:/run/current-system/profile/bin/bash
+svc:x:900:900::/home/svc:/sbin/nologin
+locked:x:901:900::/home/locked:/run/current-system/profile/bin/false
+noshell:x:902:900::/home/noshell:
+nobody:x:65534:65534::/var/empty:/run/current-system/profile/bin/nologin
+")))
+   ;; Only Guix-style entries: the whole run must reach ALL CHECKS PASSED.
+   (fixture "iso-guix-users-only"
+            #:add '(("/mnt/etc/passwd" . "root:x:0:0:System administrator:/root:/run/current-system/profile/bin/bash
+alice:x:1000:998::/home/alice:/run/current-system/profile/bin/bash
+nobody:x:65534:65534::/var/empty:/run/current-system/profile/bin/nologin
 ")))
    (fixture "iso-user-home-missing"
             #:add '(("/mnt/etc/passwd" . "root:x:0:0::/root:/run/current-system/profile/bin/bash
@@ -539,6 +567,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -559,7 +589,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -599,6 +629,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -619,7 +651,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -659,6 +691,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -679,7 +713,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -729,6 +763,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -749,7 +785,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -797,6 +833,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -817,7 +855,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -868,6 +906,8 @@ entry passwd
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -888,7 +928,7 @@ entry passwd
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -941,6 +981,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -961,7 +1003,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 4
@@ -1004,6 +1046,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1024,7 +1068,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 2
@@ -1068,6 +1112,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1088,7 +1134,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 2
@@ -1150,12 +1196,134 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 1
 
 Installation is likely OK, but review warnings above.
+"
+     ""
+     0)
+    ("iso-only-system-accounts"
+     "
+==========================================
+  Guix Installation Verification
+==========================================
+
+Context: Guix ISO (checking /mnt)
+Platform: framework-dual
+Checking: /mnt
+
+=== Critical Boot Files ===
+
+\x1b[0;32m[OK]\x1b[0m Kernel: vmlinuz-6.6.16-gnu (? MB)
+\x1b[0;32m[OK]\x1b[0m Initrd: initrd-6.6.16-gnu (? MB)
+\x1b[0;32m[OK]\x1b[0m GRUB config: /boot/grub/grub.cfg (? MB)
+
+=== EFI Boot Files ===
+
+\x1b[0;32m[OK]\x1b[0m EFI partition mounted at /mnt/boot/efi
+\x1b[0;32m[OK]\x1b[0m GRUB EFI binary (Guix): /boot/efi/EFI/Guix/grubx64.efi (? MB)
+\x1b[0;32m[OK]\x1b[0m GRUB EFI config: /boot/efi/EFI/Guix/grub.cfg (? MB)
+
+=== System Configuration ===
+
+\x1b[0;32m[OK]\x1b[0m Nonguix channel configured: /mnt/root/channels.scm
+\x1b[0;32m[OK]\x1b[0m System configuration: /etc/config.scm (? MB)
+\x1b[0;34m[INFO]\x1b[0m   Hostname: fw13
+\x1b[0;34m[INFO]\x1b[0m   Timezone: America/Los_Angeles
+\x1b[0;34m[INFO]\x1b[0m   Kernel args:   (kernel-arguments (cons* \"quiet\" %default-kernel-arguments))
+
+=== User Accounts ===
+
+\x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[1;33m[WARN]\x1b[0m No regular user accounts found (only system accounts)
+\x1b[0;34m[INFO]\x1b[0m   Set password: chroot /mnt /run/current-system/profile/bin/bash -c 'passwd USERNAME'
+
+=== GNU Store ===
+
+\x1b[0;32m[OK]\x1b[0m GNU store populated: 101 items
+
+=== Filesystem Mounts ===
+
+\x1b[0;32m[OK]\x1b[0m GUIX_ROOT label found: /dev/fake-GUIX_ROOT
+\x1b[0;32m[OK]\x1b[0m EFI label found: /dev/fake-EFI
+
+=== Disk Space ===
+
+\x1b[0;32m[OK]\x1b[0m Available space on root: 60G
+
+==========================================
+  Verification Summary
+==========================================
+
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
+
+Errors: 0
+Warnings: 1
+
+Installation is likely OK, but review warnings above.
+"
+     ""
+     0)
+    ("iso-guix-users-only"
+     "
+==========================================
+  Guix Installation Verification
+==========================================
+
+Context: Guix ISO (checking /mnt)
+Platform: framework-dual
+Checking: /mnt
+
+=== Critical Boot Files ===
+
+\x1b[0;32m[OK]\x1b[0m Kernel: vmlinuz-6.6.16-gnu (? MB)
+\x1b[0;32m[OK]\x1b[0m Initrd: initrd-6.6.16-gnu (? MB)
+\x1b[0;32m[OK]\x1b[0m GRUB config: /boot/grub/grub.cfg (? MB)
+
+=== EFI Boot Files ===
+
+\x1b[0;32m[OK]\x1b[0m EFI partition mounted at /mnt/boot/efi
+\x1b[0;32m[OK]\x1b[0m GRUB EFI binary (Guix): /boot/efi/EFI/Guix/grubx64.efi (? MB)
+\x1b[0;32m[OK]\x1b[0m GRUB EFI config: /boot/efi/EFI/Guix/grub.cfg (? MB)
+
+=== System Configuration ===
+
+\x1b[0;32m[OK]\x1b[0m Nonguix channel configured: /mnt/root/channels.scm
+\x1b[0;32m[OK]\x1b[0m System configuration: /etc/config.scm (? MB)
+\x1b[0;34m[INFO]\x1b[0m   Hostname: fw13
+\x1b[0;34m[INFO]\x1b[0m   Timezone: America/Los_Angeles
+\x1b[0;34m[INFO]\x1b[0m   Kernel args:   (kernel-arguments (cons* \"quiet\" %default-kernel-arguments))
+
+=== User Accounts ===
+
+\x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
+
+=== GNU Store ===
+
+\x1b[0;32m[OK]\x1b[0m GNU store populated: 101 items
+
+=== Filesystem Mounts ===
+
+\x1b[0;32m[OK]\x1b[0m GUIX_ROOT label found: /dev/fake-GUIX_ROOT
+\x1b[0;32m[OK]\x1b[0m EFI label found: /dev/fake-EFI
+
+=== Disk Space ===
+
+\x1b[0;32m[OK]\x1b[0m Available space on root: 60G
+
+==========================================
+  Verification Summary
+==========================================
+
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
+
+Installation appears complete and healthy.
+System should be ready to boot.
 "
      ""
      0)
@@ -1214,7 +1382,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 1
@@ -1263,6 +1431,8 @@ entry fonts
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1283,7 +1453,7 @@ entry fonts
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 1
@@ -1340,6 +1510,8 @@ entry vmlinuz-6.6.16-gnu
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1360,7 +1532,7 @@ entry vmlinuz-6.6.16-gnu
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 1
@@ -1410,6 +1582,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1430,7 +1604,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 4
@@ -1472,6 +1646,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1492,7 +1668,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -1543,6 +1719,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1563,7 +1741,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -1603,6 +1781,8 @@ Checking: /
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1623,7 +1803,7 @@ Checking: /
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -1663,6 +1843,8 @@ Checking: /
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1683,7 +1865,7 @@ Checking: /
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -1746,7 +1928,7 @@ entry boot
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 7
 Warnings: 3
@@ -1798,6 +1980,8 @@ entry passwd
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1818,7 +2002,7 @@ entry passwd
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -1869,6 +2053,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1889,7 +2075,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 1
@@ -1930,6 +2116,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -1950,7 +2138,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -1990,6 +2178,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2010,7 +2200,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -2050,6 +2240,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2070,7 +2262,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;32m\u2713 ALL CHECKS PASSED\x1b[0m
+\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -2110,6 +2302,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2130,7 +2324,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -2182,6 +2376,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2202,7 +2398,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[1;33m\u26a0 PASSED WITH WARNINGS\x1b[0m
+\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m
 
 Errors: 0
 Warnings: 1
@@ -2245,6 +2441,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2265,7 +2463,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 1
@@ -2315,6 +2513,8 @@ Checking: /mnt
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2335,7 +2535,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -2386,6 +2586,8 @@ entry passwd
 === User Accounts ===
 
 \x1b[0;32m[OK]\x1b[0m Password file exists: /mnt/etc/passwd
+\x1b[0;32m[OK]\x1b[0m   User: alice
+\x1b[0;34m[INFO]\x1b[0m     Home: /home/alice exists
 \x1b[0;32m[OK]\x1b[0m   User: bob
 \x1b[0;34m[INFO]\x1b[0m     Home: /home/bob exists
 
@@ -2406,7 +2608,7 @@ entry passwd
   Verification Summary
 ==========================================
 
-\x1b[0;31m\u2717 VERIFICATION FAILED\x1b[0m
+\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m
 
 Errors: 1
 Warnings: 0
@@ -2437,21 +2639,23 @@ DEBUG: ls failed
 ;;; 1-5. Output and exit status equal the bash's
 ;;; ---------------------------------------------------------------------------
 
-(section "1-5. Each fixture: stdout, stderr and exit status equal the bash's")
+(section "1-5. Each fixture: stdout, stderr and exit status equal the frozen results")
 
 (check "the stat link target was found on PATH" real-stat)
 (check-equal "every case has a frozen bash result"
              (map car cases) (map car frozen-bash))
 
-(for-each
- (lambda (spec)
-   (let* ((name (car spec))
-          (want (assoc-ref frozen-bash name))
-          (got (run-case spec run-port)))
-     (check-equal (string-append name ": stdout") (list-ref got 0) (list-ref want 0))
-     (check-equal (string-append name ": stderr") (list-ref got 1) (list-ref want 1))
-     (check-equal (string-append name ": exit status") (list-ref got 2) (list-ref want 2))))
- cases)
+;;; (name stdout stderr code) of every fixture, as the port ran it.
+(define port-results
+  (map (lambda (spec)
+         (let* ((name (car spec))
+                (want (assoc-ref frozen-bash name))
+                (got (run-case spec run-port)))
+           (check-equal (string-append name ": stdout") (list-ref got 0) (list-ref want 0))
+           (check-equal (string-append name ": stderr") (list-ref got 1) (list-ref want 1))
+           (check-equal (string-append name ": exit status") (list-ref got 2) (list-ref want 2))
+           (cons name got)))
+       cases))
 
 (section "Spot checks on the frozen results (what each case is for)")
 
@@ -2477,6 +2681,71 @@ DEBUG: ls failed
 (check "VERBOSE=1 writes debug lines to stderr"
        (string-contains (list-ref (assoc-ref frozen-bash "verbose-missing-config") 1)
                         "DEBUG: ls failed"))
+
+;;; ---------------------------------------------------------------------------
+;;; 6. Fixed bash bugs: Guix users are found, the output is ASCII
+;;; ---------------------------------------------------------------------------
+
+(section "6. Fixed bash bugs: Guix users are found, the output is ASCII")
+
+(define regular-user-line? (module-ref verify-module 'regular-user-line?))
+
+(for-each
+ (lambda (entry)
+   (check-equal (string-append "regular-user-line?: " (car entry))
+                (and (regular-user-line? (cadr entry)) #t)
+                (caddr entry)))
+ '(("Guix entry, profile bash shell: a user"
+    "alice:x:1000:998::/home/alice:/run/current-system/profile/bin/bash" #t)
+   ("bare bash shell: a user"
+    "bob:x:1001:998:Bob:/home/bob:bash" #t)
+   ("/home entry with /sbin/nologin: not a user"
+    "svc:x:900:900::/home/svc:/sbin/nologin" #f)
+   ("/home entry with a profile false: not a user"
+    "locked:x:901:900::/home/locked:/run/current-system/profile/bin/false" #f)
+   ("/home entry with an empty shell: not a user"
+    "noshell:x:902:900::/home/noshell:" #f)
+   ("root, home /root: not a user"
+    "root:x:0:0:System administrator:/root:/run/current-system/profile/bin/bash" #f)
+   ("/home/ only inside another field: not a user"
+    "odd:x:903:900:/home/odd:/var/empty:/run/current-system/profile/bin/bash" #f)
+   ("6 fields: not a user"
+    "short:x:904:900:/home/short:/run/current-system/profile/bin/bash" #f)))
+
+(define (port-stdout name) (list-ref (assoc-ref port-results name) 0))
+
+(check "a Guix-style entry (/home/alice, profile bash) is listed as a user"
+       (string-contains (port-stdout "iso-healthy") "[OK]\x1b[0m   User: alice\n"))
+(check "only nologin, false, empty-shell and non-/home entries: nobody listed, the warning"
+       (let ((out (port-stdout "iso-only-system-accounts")))
+         (and (not (string-contains out "User: "))
+              (string-contains out "No regular user accounts found (only system accounts)"))))
+(check "only system accounts (root): still the \"No regular user accounts found\" warning"
+       (string-contains (port-stdout "iso-no-user-with-password")
+                        "No regular user accounts found (only system accounts)"))
+(check "wiring: a passwd holding only Guix-style entries reaches ALL CHECKS PASSED"
+       (let ((out (port-stdout "iso-guix-users-only")))
+         (and (string-contains out "User: alice\n")
+              (string-contains out "[OK] ALL CHECKS PASSED")
+              (not (string-contains out "No regular user accounts found")))))
+
+(define (ascii-text? text)
+  (string-every (lambda (c) (< (char->integer c) 128)) text))
+
+(for-each
+ (lambda (result)
+   (check (string-append (car result) ": stdout and stderr are ASCII")
+          (and (ascii-text? (list-ref result 1)) (ascii-text? (list-ref result 2)))))
+ port-results)
+
+(for-each
+ (lambda (summary)
+   (check (string-append "some fixture prints the summary " summary)
+          (any (lambda (result) (string-contains (list-ref result 1) summary))
+               port-results)))
+ '("\x1b[0;32m[OK] ALL CHECKS PASSED\x1b[0m\n"
+   "\x1b[1;33m[WARN] PASSED WITH WARNINGS\x1b[0m\n"
+   "\x1b[0;31m[ERROR] VERIFICATION FAILED\x1b[0m\n"))
 
 ;;; ---------------------------------------------------------------------------
 ;;; 7. Rename coverage

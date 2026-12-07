@@ -128,7 +128,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-✓ ALL CHECKS PASSED
+[OK] ALL CHECKS PASSED
 
 Installation appears complete and healthy.
 System should be ready to boot.
@@ -156,7 +156,7 @@ Checking: /mnt
   Verification Summary
 ==========================================
 
-✗ VERIFICATION FAILED
+[ERROR] VERIFICATION FAILED
 
 Errors: 2
 Warnings: 0

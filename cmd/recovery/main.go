@@ -21,24 +21,8 @@ func main() {
 		fmt.Sscanf(retryEnv, "%d", &retryCount)
 	}
 
-	if retryCount > 0 {
-		fmt.Printf("Automatically continuing (retry attempt %d/%d)...\n", retryCount, maxRetryAttempts)
-		fmt.Println()
-	} else {
-		fmt.Println("========================================")
-		fmt.Println("  Guix Installation Recovery")
-		fmt.Println("========================================")
-		fmt.Println()
-		fmt.Println("This tool will complete or retry installation steps.")
-		fmt.Println()
-		fmt.Print("Continue? [Y/n] ")
-		var response string
-		fmt.Scanln(&response)
-		if response == "n" || response == "N" {
-			fmt.Println("Recovery cancelled.")
-			os.Exit(0)
-		}
-		fmt.Println()
+	if proceed, status := startRecovery(retryCount); !proceed {
+		os.Exit(status)
 	}
 
 	username, err := runRecovery(retryCount)
@@ -108,6 +92,74 @@ var (
 	// reexecStep re-runs the recovery with the next attempt number.
 	reexecStep = reexecRecovery
 )
+
+// openTerminal opens the terminal the prompts read from (CLAUDE.md,
+// "Reading User Input"): /dev/tty, never the standard input, which may be
+// redirected. Tests replace it.
+var openTerminal = func() (io.ReadCloser, error) {
+	return os.Open("/dev/tty")
+}
+
+// usernameConfigPath is the config.scm detectUsername reads the user from.
+// Tests replace it.
+var usernameConfigPath = "/mnt/etc/config.scm"
+
+// errNoUsername: config.scm named no user and none was typed at the prompt.
+var errNoUsername = errors.New("could not detect username from config.scm and none was entered")
+
+// startRecovery prints the banner and asks "Continue? [Y/n]" on the
+// terminal, or, on a retry (retryCount > 0), says it continues without
+// asking. It returns whether to go on and, if not, the exit status: 0 when
+// the user answered n, 1 when there is no terminal to confirm on.
+func startRecovery(retryCount int) (proceed bool, status int) {
+	if retryCount > 0 {
+		fmt.Printf("Automatically continuing (retry attempt %d/%d)...\n", retryCount, maxRetryAttempts)
+		fmt.Println()
+		return true, 0
+	}
+	fmt.Println("========================================")
+	fmt.Println("  Guix Installation Recovery")
+	fmt.Println("========================================")
+	fmt.Println()
+	fmt.Println("This tool will complete or retry installation steps.")
+	fmt.Println()
+	fmt.Print("Continue? [Y/n] ")
+	tty, err := openTerminal()
+	if err != nil {
+		fmt.Println()
+		fmt.Println("No terminal to confirm on; recovery cancelled.")
+		return false, 1
+	}
+	defer tty.Close()
+	if !readContinueAnswer(tty) {
+		fmt.Println("Recovery cancelled.")
+		return false, 0
+	}
+	fmt.Println()
+	return true, 0
+}
+
+// readContinueAnswer reads one line, the answer to "Continue? [Y/n]", from
+// input. It returns false (cancel) only for "n" or "N", surrounding
+// whitespace ignored; an empty line, any other answer and end of input
+// continue, as [Y/n] promises.
+func readContinueAnswer(input io.Reader) bool {
+	line, _ := bufio.NewReader(input).ReadString('\n')
+	answer := strings.TrimSpace(line)
+	return answer != "n" && answer != "N"
+}
+
+// readUsernameAnswer reads one line, the answer to the username prompt,
+// from input and trims whitespace from it. An empty answer, or end of input
+// before any text, is errNoUsername.
+func readUsernameAnswer(input io.Reader) (string, error) {
+	line, _ := bufio.NewReader(input).ReadString('\n')
+	username := strings.TrimSpace(line)
+	if username == "" {
+		return "", errNoUsername
+	}
+	return username, nil
+}
 
 // exitStatusFor maps runRecovery's error to the process exit status: 0 for
 // success or a retry that completed the recovery, 1 for any failure.
@@ -547,8 +599,7 @@ func detectUsername() (string, error) {
 	fmt.Println()
 	fmt.Println("=== Detecting Username ===")
 
-	configPath := "/mnt/etc/config.scm"
-	content, err := os.ReadFile(configPath)
+	content, err := os.ReadFile(usernameConfigPath)
 	if err != nil {
 		return "", fmt.Errorf("failed to read config.scm: %w", err)
 	}
@@ -570,11 +621,16 @@ func detectUsername() (string, error) {
 		}
 	}
 
-	// Fallback: prompt user
+	// Fallback: ask on the terminal. Without one, or with an empty answer,
+	// there is no username: the caller skips the password step.
 	fmt.Print("Could not detect username from config.scm. Enter your username: ")
-	var username string
-	fmt.Scanln(&username)
-	return username, nil
+	tty, err := openTerminal()
+	if err != nil {
+		fmt.Println()
+		return "", errNoUsername
+	}
+	defer tty.Close()
+	return readUsernameAnswer(tty)
 }
 
 func configureDualBootGRUB() error {
