@@ -20,8 +20,8 @@ f10bcba49ce7e09627d77e7ac2d145da55b89d51b9eb700671a7a020037f0277  ./cmd/oracle-d
 1a82694bf3322517f235af74b82653b464fcdb817730c65c34c0552e7e39c9e6  ./cmd/oracle-ssh/main_test.go
 e3eaad3ec7777e94cd432517e015c1953b6ccb2ced0eb5cfde480178ddf7c0d9  ./cmd/oracle-wizard/main.go
 01ac5dd4cf5b462f430c92609a4de27999f8fb4b2624c5aba88bf90afa5642a3  ./cmd/oracle-wizard/main_test.go
-f1316adc28ecf6f03c5022cac34a6f73a661b89bec334de609ff96f7b727f151  ./cmd/recovery/main.go
-56454a2c5a6b95367c91b2dc631fc707b1de51b8d7396becdab65a6fd7225e32  ./cmd/recovery/main_test.go
+65a1c2ce9916c6815a3bc723b166dbfaa8811e2923a1927d6ac09c6b98ddd0ae  ./cmd/recovery/main.go
+1e72fdf223870953844801fe6ecb1d14434f72c4c4719b25850656381986ade7  ./cmd/recovery/main_test.go
 bd9b4134a571950587bd34384d64c894b0f3b748a4c5903fa3dc1a1629acb6f0  ./framework-dual/install/01-partition-check.go
 62e75320502e863ae1e927d75cf9e61aa89acbefe56f7293fc10c3451ff59eac  ./framework-dual/install/01-partition-check_test.go
 cb21308d6873b378ee6a6db59c2fb86b31a317cd3ccedde9783150b94ddeb811  ./framework-dual/install/02-mount-existing.go
@@ -51,9 +51,9 @@ fcae4d891558029657d055bb304d55ee2961e0dbbe6a3f58b590129e14a5b207  ./lib/mirrors_
 ## Critical Shell Scripts
 
 ac95cddc484e50efb6baeb4283c275216815de0531ca49ec564ade718702b028  lib/bootstrap-installer.sh
-755aac98b00354da0bdd1db89b545a826e94e834eca4e75dbe88186838ed62f8  lib/bootstrap-installer.scm
-e1950b9537524966faf75971f363b8d096cd7f30b66e1e3a78593e96dac3aaff  lib/clean-install.scm
-53601c8329730347d85b5d3cf47c3238e3396be84be2749f7b60c2b5111821b4  lib/verify-guix-install.scm
+65bbcd64e8eb5cb925fd5fd55fb1829f5d0f4e7d3359bbb39489a78005e6ffee  lib/bootstrap-installer.scm
+a3b676f885dff79b33cdd54361847c36e6abc25c54b70926d248df52ba404dec  lib/clean-install.scm
+5070112039f4c2b3fbcdc0f042a82e70cdde1eb58f9678706798e29148300dfe  lib/verify-guix-install.scm
 7ba7183ec8de691428cf30aed2c550e085b79869644e4a64fd44a68c0769597f  lib/fix-iso-artifacts.sh
 
 ## Guile Library Scripts
