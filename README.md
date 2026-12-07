@@ -287,23 +287,33 @@ SSH/packages
 
 ## Global Mirror Optimization
 
-**Faster downloads worldwide** - The installation scripts automatically
-optimize download speeds by selecting the best mirrors for your region.
+The installer picks Git and substitute mirrors by region, for the `cloudzy`,
+`framework` and `framework-dual` installers.
 
-### Automatic Region Detection
+### Region Detection
 
-Scripts detect your location and configure:
+Set `GUIX_REGION`, or leave it unset and the region is derived from your
+timezone (`TIMEZONE`, then `/etc/timezone`, then `TZ`). The region sets:
 
-- **Git repository mirrors** (for `guix pull`)
-- **Substitute servers** (for binary downloads)
-- **Channel configurations** (post-boot)
+- **Git mirror** for `guix pull` and the channel URLs in `channels.scm`
+- **Substitute servers** passed to `guix system init` / `guix build`
+- **framework-dual only:** the same channel URLs and substitute servers in
+  the installed system's `/etc/config.scm`
+
+Pinned channel commits and introductions never change, and no new signing
+keys are trusted: the mirrors serve substitutes signed by the official build
+farms.
 
 ### Supported Regions
 
-- 🇨🇳 **Asia/China**: SJTU, Tsinghua mirrors (10x+ faster in China)
-- 🇪🇺 **Europe**: Bordeaux build farm, Savannah
-- 🇺🇸 **Americas**: CI server, Bordeaux fallback
-- 🌍 **Global**: Official mirrors (default)
+- 🇨🇳 **Asia/China** (`asia`, `china`, `cn`): SJTU Git and substitute mirror,
+  Tsinghua (TUNA) substitutes, official servers as fallback. Speed gains are
+  unmeasured. The TUNA substitute URL returned 404 when probed on 2026-12-07.
+- 🇪🇺 **Europe** (`europe`, `eu`): Bordeaux build farm first, then CI; Savannah Git
+- 🇺🇸 **Americas** (`americas`, `us`, `na`): CI first, then Bordeaux; Savannah Git
+- 🌍 **Global** (`global`, default): same as Americas
+
+An unrecognised `GUIX_REGION` stops the installer with an error.
 
 ### Manual Override
 
@@ -312,9 +322,14 @@ Scripts detect your location and configure:
 export GUIX_REGION="asia"
 bash lib/bootstrap-installer.sh <platform>
 
-# Or use custom mirrors
+# Or override individual mirrors
 export GUIX_GIT_URL="https://your-mirror.example.com/guix.git"
+export NONGUIX_GIT_URL="https://your-mirror.example.com/nonguix.git"
+export GUIX_SUBSTITUTE_URLS="https://your-mirror.example.com/substitutes https://ci.guix.gnu.org"
 ```
+
+The installer logs what it chose at the start of system init:
+`[INFO] Mirrors: region=... guix=... nonguix=... substitutes=...`
 
 **Full documentation:** [`lib/mirrors.md`](lib/mirrors.md)
 

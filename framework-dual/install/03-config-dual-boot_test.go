@@ -630,3 +630,56 @@ func TestGenerateMinimalConfig_PopOSMenuEntryIsConditional(t *testing.T) {
 			"it must be written ~%% inside the Go format string")
 	}
 }
+
+// Region-aware mirrors reach the installed system: with the asia mirror set,
+// the generated config's guix channel uses the SJTU URL and the guix service
+// queries nonguix first, then the asia substitute list in order. The pinned
+// commits and introductions do not move -- a mirror is only another URL for
+// the same signed history.
+func TestGenerateMinimalConfig_RegionMirrors(t *testing.T) {
+	step := &Step03ConfigDualBoot{}
+	state := &State{
+		HostName: "test-host",
+		Timezone: "Asia/Shanghai",
+		UserName: "testuser",
+		FullName: "Test User",
+	}
+
+	asia := lib.MirrorsFor(lib.RegionAsia)
+	config := step.generateMinimalConfigWithMirrors(state, "grub-efi-bootloader", `'("/boot/efi")`, asia)
+
+	required := []string{
+		`(url "https://mirror.sjtu.edu.cn/git/guix.git")`,
+		`(url "https://gitlab.com/nonguix/nonguix")`,
+		`(cons "https://substitutes.nonguix.org"
+                        (list "https://mirror.sjtu.edu.cn/guix" "https://mirrors.tuna.tsinghua.edu.cn/guix" "https://ci.guix.gnu.org" "https://bordeaux.guix.gnu.org"))`,
+		`(commit "` + lib.FrameworkDualGuixCommit + `")`,
+		`(commit "` + lib.FrameworkDualNonguixCommit + `")`,
+		`"9edb3f66fd807b096b48283debdcddccfea34bad"`,
+		`"897c1a470da759236cc11798f4e0a5f7d4d59fbc"`,
+		"%default-authorized-guix-keys", // no new keys: mirrors reuse official signatures
+	}
+	for _, want := range required {
+		if !strings.Contains(config, want) {
+			t.Errorf("asia config is missing %q", want)
+		}
+	}
+	if strings.Contains(config, "git.savannah.gnu.org") {
+		t.Error("asia config still names savannah")
+	}
+
+	// Default mirrors keep the text the config always had.
+	defaultConfig := step.generateMinimalConfig(state, "grub-efi-bootloader", `'("/boot/efi")`)
+	for _, want := range []string{
+		`(url "https://git.savannah.gnu.org/git/guix.git")`,
+		`(cons "https://substitutes.nonguix.org"
+                        %default-substitute-urls))`,
+	} {
+		if !strings.Contains(defaultConfig, want) {
+			t.Errorf("default config is missing %q", want)
+		}
+	}
+	if defaultConfig != step.generateMinimalConfigWithMirrors(state, "grub-efi-bootloader", `'("/boot/efi")`, lib.MirrorsFor(lib.RegionAmericas)) {
+		t.Error("americas mirrors must generate the same config as the default")
+	}
+}

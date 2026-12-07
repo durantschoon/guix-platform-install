@@ -26,7 +26,7 @@ func (s *Step04SystemInit) RunWarnings(state *State) error {
 	fmt.Println("Environment variables used by this step:")
 	fmt.Printf("  SWAP_SIZE       - %s (default: 4G)\n", lib.GetEnvOrDefault(state.SwapSize, "4G"))
 	fmt.Printf("  RUN_GUIX_PULL   - %s (default: not set, skip pull)\n", lib.GetEnvOrDefault(os.Getenv("RUN_GUIX_PULL"), "not set"))
-	fmt.Printf("  GUIX_GIT_URL    - %s\n", lib.GetEnv("GUIX_GIT_URL", "https://git.savannah.gnu.org/git/guix.git"))
+	lib.PrintMirrorEnvironment() // GUIX_REGION, GUIX_GIT_URL, NONGUIX_GIT_URL, GUIX_SUBSTITUTE_URLS (resolved)
 	fmt.Printf("  GUIX_VERSION    - %s\n", lib.GetEnv("GUIX_VERSION", "v1.4.0"))
 	fmt.Println()
 	fmt.Println("Estimated time: 5-10 minutes (or 15-30 min if RUN_GUIX_PULL is set)")
@@ -89,8 +89,13 @@ func (s *Step04SystemInit) RunClean(state *State) error {
 		os.Setenv("GIT_HTTP_LOW_SPEED_LIMIT", "1000")
 		os.Setenv("GIT_HTTP_LOW_SPEED_TIME", "60")
 
-		// Determine mirror URL
-		guixGitURL := lib.GetEnv("GUIX_GIT_URL", "https://git.savannah.gnu.org/git/guix.git")
+		// Determine mirror URL (GUIX_REGION / GUIX_GIT_URL, see lib/mirrors.go)
+		mirrorResolution, err := lib.ResolveMirrors()
+		if err != nil {
+			return err
+		}
+		fmt.Println("[INFO] " + lib.DescribeMirrors(mirrorResolution))
+		guixGitURL := mirrorResolution.Mirrors.GuixGitURL
 		guixVersion := lib.GetEnv("GUIX_VERSION", "v1.4.0")
 
 		fmt.Printf("Pulling Guix from configured mirror: %s\n", guixGitURL)

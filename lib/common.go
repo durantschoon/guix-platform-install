@@ -301,6 +301,17 @@ func formatBytes(bytes int64) string {
     return fmt.Sprintf("%.1f %cB", float64(bytes)/float64(div), "KMGTPE"[exp])
 }
 
+// ReceiptSubstituteLines returns the receipt lines naming the substitute
+// servers used: nonguix first (as the receipt always listed it), then the
+// resolved mirror list. Pure.
+func ReceiptSubstituteLines(resolution MirrorResolution) []string {
+    lines := []string{}
+    for _, url := range SubstituteURLList(resolution.Mirrors, true) {
+        lines = append(lines, "- "+url)
+    }
+    return lines
+}
+
 // WriteInstallReceipt writes a summary of the installation to the target filesystem
 func WriteInstallReceipt(platform string, username string) error {
     // Ensure destination directory
@@ -372,9 +383,11 @@ func WriteInstallReceipt(platform string, username string) error {
 
     // Add substitute servers used
     receipt = append(receipt, "", "Substitute Servers:")
-    receipt = append(receipt, "- https://substitutes.nonguix.org")
-    receipt = append(receipt, "- https://ci.guix.gnu.org")
-    receipt = append(receipt, "- https://bordeaux.guix.gnu.org")
+    mirrorResolution, err := ResolveMirrors()
+    if err != nil {
+        return err
+    }
+    receipt = append(receipt, ReceiptSubstituteLines(mirrorResolution)...)
 
     // Write receipt file
     receiptPath := filepath.Join(destDir, "install-receipt.txt")
@@ -859,6 +872,76 @@ const (
 	FrameworkDualPinDate = "2026-08-01"
 )
 
+// guixChannelIntroduction is the official guix channel introduction (the
+// same one %default-channels carries). Mirrors serve the same signed history,
+// so a mirror URL is always paired with this unchanged introduction.
+const guixChannelIntroductionCommit = "9edb3f66fd807b096b48283debdcddccfea34bad"
+const guixChannelIntroductionFingerprint = "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"
+
+// defaultChannelsExpr returns the tail of an unpinned channel list: the text
+// "%default-channels" when the guix URL is the default (byte-identical to the
+// files generated before mirror selection returned), otherwise an explicit
+// guix channel with the mirror URL and the same introduction. indent is the
+// column the expression starts at.
+func defaultChannelsExpr(mirrors MirrorSet, indent string) string {
+	if UsesDefaultGuixURL(mirrors) {
+		return "%default-channels"
+	}
+	return fmt.Sprintf(`(list (channel
+%[1]s        (name 'guix)
+%[1]s        (url "%[2]s")
+%[1]s        (branch "master")
+%[1]s        (introduction
+%[1]s         (make-channel-introduction
+%[1]s          "%[3]s"
+%[1]s          (openpgp-fingerprint
+%[1]s           "%[4]s")))))`,
+		indent, mirrors.GuixGitURL, guixChannelIntroductionCommit, guixChannelIntroductionFingerprint)
+}
+
+// NonguixChannelsContent returns the channels.scm text SetupNonguixChannel
+// writes. Pure: the platform picks pinned (framework-dual) vs unpinned, and
+// the mirror set supplies only URLs.
+func NonguixChannelsContent(platform string, mirrors MirrorSet) string {
+	if platform == "framework-dual" {
+		return fmt.Sprintf(`(list
+  (channel
+    (name 'guix)
+    (url "%s")
+    (branch "master")
+    ;; Channel HEAD as resolved on %s
+    (commit "%s")
+    (introduction
+     (make-channel-introduction
+      "9edb3f66fd807b096b48283debdcddccfea34bad"
+      (openpgp-fingerprint
+       "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"))))
+  (channel
+    (name 'nonguix)
+    (url "%s")
+    (branch "master")
+    ;; Channel HEAD as resolved on %s
+    (commit "%s")
+    (introduction
+     (make-channel-introduction
+      "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
+      (openpgp-fingerprint
+       "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5")))))`,
+		mirrors.GuixGitURL, FrameworkDualPinDate, FrameworkDualGuixCommit,
+		NonguixChannelURL(mirrors), FrameworkDualPinDate, FrameworkDualNonguixCommit)
+	}
+	// For other platforms, use current master (unpinned)
+	return `(cons* (channel
+        (name 'nonguix)
+        (url "` + NonguixChannelURL(mirrors) + `")
+        (introduction
+         (make-channel-introduction
+          "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
+          (openpgp-fingerprint
+           "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))))
+       ` + defaultChannelsExpr(mirrors, "       ") + `)`
+}
+
 // SetupNonguixChannel sets up the nonguix channel for proprietary firmware and kernel
 // For framework-dual platform, both channels are pinned to a known pair of commits so
 // installs stay reproducible and the receipt in RecordChannelCommits means something.
@@ -905,48 +988,18 @@ func SetupNonguixChannel(platform string) error {
 
 	// For framework-dual, pin both channels to a known recent pair.
 	// See docs/CHANNEL_PINNING_POLICY.md for how to move this pin forward.
-	var channelsContent string
 	if platform == "framework-dual" {
 		fmt.Printf("[INFO] Using pinned channels for framework-dual (%s)\n", FrameworkDualPinDate)
 		fmt.Println("       Pinned for reproducibility; recent enough for Ryzen AI 300 amdgpu firmware")
 		fmt.Println()
-		channelsContent = fmt.Sprintf(`(list
-  (channel
-    (name 'guix)
-    (url "https://git.savannah.gnu.org/git/guix.git")
-    (branch "master")
-    ;; Channel HEAD as resolved on %s
-    (commit "%s")
-    (introduction
-     (make-channel-introduction
-      "9edb3f66fd807b096b48283debdcddccfea34bad"
-      (openpgp-fingerprint
-       "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"))))
-  (channel
-    (name 'nonguix)
-    (url "https://gitlab.com/nonguix/nonguix")
-    (branch "master")
-    ;; Channel HEAD as resolved on %s
-    (commit "%s")
-    (introduction
-     (make-channel-introduction
-      "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
-      (openpgp-fingerprint
-       "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5")))))`,
-			FrameworkDualPinDate, FrameworkDualGuixCommit,
-			FrameworkDualPinDate, FrameworkDualNonguixCommit)
-	} else {
-		// For other platforms, use current master (unpinned)
-		channelsContent = `(cons* (channel
-        (name 'nonguix)
-        (url "https://gitlab.com/nonguix/nonguix")
-        (introduction
-         (make-channel-introduction
-          "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
-          (openpgp-fingerprint
-           "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))))
-       %default-channels)`
 	}
+	// Mirror URLs only change where the same signed history is fetched from;
+	// pinned commits and channel introductions are untouched.
+	mirrorResolution, err := ResolveMirrors()
+	if err != nil {
+		return err
+	}
+	channelsContent := NonguixChannelsContent(platform, mirrorResolution.Mirrors)
 
 	// Use home directory for persistence (survives /tmp cleanup)
 	homeDir := os.Getenv("HOME")
@@ -1274,6 +1327,14 @@ func RunGuixSystemInit(platform string) error {
 		"buildType": buildType,
 		"step":      "init_start",
 	})
+
+	// Resolve region-aware mirrors once and log them (GUIX_REGION, overrides).
+	// An unknown GUIX_REGION is an error, not a silent fallback to global.
+	mirrorResolution, err := ResolveMirrors()
+	if err != nil {
+		return err
+	}
+	fmt.Println("[INFO] " + DescribeMirrors(mirrorResolution))
 
 	// Ensure daemon is running before validation (validation needs daemon)
 	if err := EnsureGuixDaemonRunning(); err != nil {
@@ -1893,7 +1954,7 @@ func RunGuixSystemInit(platform string) error {
 				}
 			} else {
 				// Build succeeded - find the kernel package output
-				findKernelCmd := exec.Command("bash", "-c", "guix time-machine -C "+channelsPath+" -- build --substitute-urls='https://substitutes.nonguix.org https://ci.guix.gnu.org https://bordeaux.guix.gnu.org' linux 2>&1 | tail -1")
+				findKernelCmd := exec.Command("bash", "-c", "guix time-machine -C "+channelsPath+" -- build --substitute-urls='"+SubstituteURLsArg(mirrorResolution.Mirrors, true)+"' linux 2>&1 | tail -1")
 				kernelOutput, err := findKernelCmd.Output()
 				if err != nil {
 					return fmt.Errorf("failed to find kernel package path: %w", err)
@@ -2508,7 +2569,7 @@ func RunGuixSystemInit(platform string) error {
 			fmt.Println()
 		}
 
-		if err := RunCommandWithSpinner("guix", "time-machine", "-C", channelsPath, "--", "system", "init", "--fallback", "-v6", "/mnt/etc/config.scm", "/mnt", "--substitute-urls=https://substitutes.nonguix.org https://ci.guix.gnu.org https://bordeaux.guix.gnu.org"); err != nil {
+		if err := RunCommandWithSpinner("guix", "time-machine", "-C", channelsPath, "--", "system", "init", "--fallback", "-v6", "/mnt/etc/config.scm", "/mnt", "--substitute-urls="+SubstituteURLsArg(mirrorResolution.Mirrors, true)); err != nil {
 			lastErr = err
 			// #region agent log
 			logDebug("lib/common.go:1364", "guix time-machine system init failed", map[string]interface{}{
@@ -3338,6 +3399,14 @@ func RunGuixSystemInitFreeSoftware(platform string) error {
 		"step":      "init_start",
 	})
 
+	// Resolve region-aware mirrors once and log them (GUIX_REGION, overrides).
+	// An unknown GUIX_REGION is an error, not a silent fallback to global.
+	mirrorResolution, err := ResolveMirrors()
+	if err != nil {
+		return err
+	}
+	fmt.Println("[INFO] " + DescribeMirrors(mirrorResolution))
+
 	// Ensure daemon is running before validation (validation needs daemon)
 	if err := EnsureGuixDaemonRunning(); err != nil {
 		return fmt.Errorf("failed to ensure guix-daemon is running: %w", err)
@@ -3404,7 +3473,7 @@ func RunGuixSystemInitFreeSoftware(platform string) error {
 	// #endregion
 	
 	// Build arguments
-	args := []string{"system", "build", "/mnt/etc/config.scm", "--substitute-urls=https://ci.guix.gnu.org https://bordeaux.guix.gnu.org"}
+	args := []string{"system", "build", "/mnt/etc/config.scm", "--substitute-urls=" + SubstituteURLsArg(mirrorResolution.Mirrors, false)}
 
 	// Enforce low parallelism on Cloudzy (low memory VPS) to prevent OOM
 	if platform == "cloudzy" {
@@ -3625,7 +3694,7 @@ func RunGuixSystemInitFreeSoftware(platform string) error {
 		} else {
 			// Network works, try building kernel package
 			// NOTE: --substitute-urls must come before the package name, and URLs must be quoted as a single argument
-			buildKernelCmd := exec.Command("guix", "build", "--substitute-urls=https://ci.guix.gnu.org https://bordeaux.guix.gnu.org", "linux-libre")
+			buildKernelCmd := exec.Command("guix", "build", "--substitute-urls="+SubstituteURLsArg(mirrorResolution.Mirrors, false), "linux-libre")
 			buildKernelCmd.Stdout = os.Stdout
 			buildKernelCmd.Stderr = os.Stderr
 			if err := buildKernelCmd.Run(); err != nil {
@@ -3664,7 +3733,7 @@ func RunGuixSystemInitFreeSoftware(platform string) error {
 				}
 			} else {
 				// Build succeeded - find the kernel package output
-				findKernelCmd := exec.Command("bash", "-c", "guix build --substitute-urls='https://ci.guix.gnu.org https://bordeaux.guix.gnu.org' linux-libre 2>&1 | tail -1")
+				findKernelCmd := exec.Command("bash", "-c", "guix build --substitute-urls='"+SubstituteURLsArg(mirrorResolution.Mirrors, false)+"' linux-libre 2>&1 | tail -1")
 				kernelOutput, err := findKernelCmd.Output()
 				if err != nil {
 					return fmt.Errorf("failed to find kernel package path: %w", err)
@@ -3949,7 +4018,7 @@ func RunGuixSystemInitFreeSoftware(platform string) error {
 			fmt.Println()
 		}
 
-	if err := RunCommandWithSpinner("guix", "system", "init", "--fallback", "-v6", "/mnt/etc/config.scm", "/mnt", "--substitute-urls=https://ci.guix.gnu.org https://bordeaux.guix.gnu.org"); err != nil {
+	if err := RunCommandWithSpinner("guix", "system", "init", "--fallback", "-v6", "/mnt/etc/config.scm", "/mnt", "--substitute-urls="+SubstituteURLsArg(mirrorResolution.Mirrors, false)); err != nil {
 			lastErr = err
 			fmt.Printf("\n[WARN] Attempt %d failed: %v\n", attempt, err)
 			
@@ -4939,11 +5008,22 @@ func SetUserPassword(username string) error {
 	return nil
 }
 
+// TimeMachineHelperCommand returns the manual-retry command line written by
+// WriteTimeMachineHelperScript. Pure: nonguix substitutes first, then the
+// resolved mirror list.
+func TimeMachineHelperCommand(channelsPath string, mirrors MirrorSet) string {
+	return fmt.Sprintf("guix time-machine -C %s -- system init --fallback -v6 /mnt/etc/config.scm /mnt --substitute-urls=\"%s\"\n", channelsPath, SubstituteURLsArg(mirrors, true))
+}
+
 // WriteTimeMachineHelperScript writes a simple helper script for manually retrying
 // guix time-machine system init if the installer aborts
 func WriteTimeMachineHelperScript(scriptPath string) error {
 	channelsPath := GetChannelsPath()
-	tmCmd := fmt.Sprintf("guix time-machine -C %s -- system init --fallback -v6 /mnt/etc/config.scm /mnt --substitute-urls=\"https://substitutes.nonguix.org https://ci.guix.gnu.org https://bordeaux.guix.gnu.org\"\n", channelsPath)
+	mirrorResolution, err := ResolveMirrors()
+	if err != nil {
+		return err
+	}
+	tmCmd := TimeMachineHelperCommand(channelsPath, mirrorResolution.Mirrors)
 	
 	scriptContent := "#!/bin/sh\n" + tmCmd
 	if err := os.WriteFile(scriptPath, []byte(scriptContent), 0755); err != nil {
@@ -6321,6 +6401,22 @@ func DownloadUserChannels(channelInfo *ChannelInfo) error {
 	return nil
 }
 
+// DefaultUserChannelsContent returns the ~/.config/guix/channels.scm text
+// SetupDefaultChannels writes for framework platforms. Pure. With default
+// mirrors it is byte-identical to the text written before mirror selection.
+func DefaultUserChannelsContent(mirrors MirrorSet) string {
+	return `(cons* (channel
+        (name 'nonguix)
+        (url "` + NonguixChannelURL(mirrors) + `")
+        (branch "master")
+        (introduction
+         (make-channel-introduction
+          "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
+          (openpgp-fingerprint
+           "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))))
+       ` + defaultChannelsExpr(mirrors, "       ") + `)`
+}
+
 // SetupDefaultChannels creates minimal channel setup for new users
 // Platform-aware: cloudzy gets free software only (no nonguix), framework platforms get nonguix
 func SetupDefaultChannels(platform string) error {
@@ -6338,16 +6434,11 @@ func SetupDefaultChannels(platform string) error {
 	}
 	
 	// Framework platforms get nonguix channel (needed for WiFi/firmware)
-	channelsContent := `(cons* (channel
-        (name 'nonguix)
-        (url "https://gitlab.com/nonguix/nonguix")
-        (branch "master")
-        (introduction
-         (make-channel-introduction
-          "897c1a470da759236cc11798f4e0a5f7d4d59fbc"
-          (openpgp-fingerprint
-           "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))))
-       %default-channels)`
+	mirrorResolution, err := ResolveMirrors()
+	if err != nil {
+		return err
+	}
+	channelsContent := DefaultUserChannelsContent(mirrorResolution.Mirrors)
 	
 	channelsPath := filepath.Join(configDir, "channels.scm")
 	if err := os.WriteFile(channelsPath, []byte(channelsContent), 0644); err != nil {

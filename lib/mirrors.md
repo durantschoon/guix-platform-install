@@ -1,108 +1,155 @@
 # Mirror Configuration for Guix Installations
 
-This repository automatically optimizes download speeds by selecting the best mirrors based on your geographic region.
+The Go installer picks Git and substitute mirrors by region. The logic lives
+in `lib/mirrors.go` (pure functions plus one entry point, `ResolveMirrors`);
+the reasons behind each choice are in `lib/mirrors_purpose.txt`.
 
-## How It Works
+It was first written as `lib/mirrors.sh`, deleted in `289c2dd` when the
+installer moved to Go without porting it, and restored in Go afterwards.
 
-The installation scripts automatically detect your region and configure:
-- **Git repository URLs** (for `guix pull`)
-- **Substitute servers** (for binary downloads)
-- **Channel configurations** (for post-boot customization)
+## What It Changes
+
+For the `cloudzy`, `framework` and `framework-dual` installers:
+
+- **`guix pull --url`** in step 4, when `RUN_GUIX_PULL` is set.
+- **`--substitute-urls`** on every `guix system init`, `guix system build` and
+  `guix build` the installer runs, and in the manual-retry helper script.
+  Where the nonguix server is used, `https://substitutes.nonguix.org` stays
+  first and the region's list follows.
+- **Channel URLs** in the `channels.scm` the installer writes
+  (`~/channels.scm`, `~/.config/guix/channels.scm`).
+- **framework-dual only:** the generated `/etc/config.scm` carries the same
+  channel URLs and the same substitute list in its `guix-service-type`, so
+  the installed system keeps using the mirrors. The `cloudzy` and `framework`
+  system configs do not (yet) carry substitute mirrors.
+- **The install receipt** (`/var/log/guix-install/install-receipt.txt`) lists
+  the substitute servers actually used.
+
+A mirror only changes where the same signed history is fetched from. Pinned
+commits and channel introductions never change, and no signing key is added:
+the substitute mirrors serve narinfos signed by the official build farms,
+whose keys Guix already trusts.
 
 ## Supported Regions
 
 ### Asia / China
 **Region codes:** `asia`, `china`, `cn`
 
-**Mirrors used:**
 - Git: `https://mirror.sjtu.edu.cn/git/guix.git` (Shanghai Jiao Tong University)
-- Substitutes:
+- Substitutes, in order:
   - `https://mirror.sjtu.edu.cn/guix`
-  - `https://mirrors.tuna.tsinghua.edu.cn/guix` (Tsinghua University)
+  - `https://mirrors.tuna.tsinghua.edu.cn/guix` (Tsinghua University;
+    returned HTTP 404 for `/nix-cache-info` when probed on 2026-12-07; kept in
+    the list for now. Guix is expected to fall through to the next server,
+    but that has not been verified on an install)
   - `https://ci.guix.gnu.org` (fallback)
   - `https://bordeaux.guix.gnu.org` (fallback)
 
 ### Europe
 **Region codes:** `europe`, `eu`
 
-**Mirrors used:**
 - Git: `https://git.savannah.gnu.org/git/guix.git` (official)
-- Substitutes:
-  - `https://bordeaux.guix.gnu.org` (primary)
-  - `https://ci.guix.gnu.org` (fallback)
+- Substitutes: `https://bordeaux.guix.gnu.org`, then `https://ci.guix.gnu.org`
 
 ### Americas
 **Region codes:** `americas`, `us`, `na`
 
-**Mirrors used:**
 - Git: `https://git.savannah.gnu.org/git/guix.git` (official)
-- Substitutes:
-  - `https://ci.guix.gnu.org` (primary)
-  - `https://bordeaux.guix.gnu.org` (fallback)
+- Substitutes: `https://ci.guix.gnu.org`, then `https://bordeaux.guix.gnu.org`
 
-### Global (Default)
+### Global (default)
 **Region code:** `global`
 
-Uses official Guix mirrors worldwide.
+Same as Americas. These are the values the installer used before regions
+existed, so global and americas installs are unchanged.
+
+The nonguix channel URL is `https://gitlab.com/nonguix/nonguix` in every
+region (no mirrors known).
+
+Region codes are case-insensitive. Any other value (for example
+`GUIX_REGION=mars` or `custom`) stops the installer with an error that lists
+the accepted values; it does not silently fall back to `global`.
 
 ---
 
 ## Manual Region Selection
 
-Set the region before installation:
+Set the region in the environment that launches the installer
+(`lib/bootstrap-installer.sh`, which builds and runs `run-remote-steps.go`):
 
 ```bash
 export GUIX_REGION="asia"
-./run-remote-steps.sh
+bash lib/bootstrap-installer.sh <platform>
 ```
 
-Or set during customization:
-
-```bash
-export GUIX_REGION="europe"
-./customize
-```
+`GUIX_REGION=auto` (or unset) means auto-detect, see below.
 
 ---
 
 ## Custom Mirror Configuration
 
-### Override Individual URLs
+Each variable overrides one field, on top of whatever region was chosen:
 
 ```bash
-# Use a custom Guix Git mirror
+# Guix Git mirror (guix pull --url, guix channel URL)
 export GUIX_GIT_URL="https://your-mirror.example.com/guix.git"
 
-# Use a custom Nonguix mirror
+# Nonguix Git mirror (nonguix channel URL)
 export NONGUIX_GIT_URL="https://your-mirror.example.com/nonguix.git"
 
-# Use custom substitute servers
-export SUBSTITUTE_URLS="https://your-mirror.example.com/substitutes https://ci.guix.gnu.org"
+# Substitute servers: space-separated, replaces the region's whole list
+export GUIX_SUBSTITUTE_URLS="https://your-mirror.example.com/substitutes https://ci.guix.gnu.org"
 ```
 
-### Override All Mirrors
+An empty value changes nothing. Setting only `GUIX_GIT_URL` changes only the
+Guix URL; the old shell script needed both Git variables set before it honoured
+either. `SUBSTITUTE_URLS` (the old name) is not read; use
+`GUIX_SUBSTITUTE_URLS`.
 
-```bash
-export GUIX_REGION="custom"
-export GUIX_GIT_URL="https://mirror1.example.com/guix.git"
-export NONGUIX_GIT_URL="https://mirror2.example.com/nonguix.git"
-export SUBSTITUTE_URLS="https://mirror1.example.com/substitutes https://mirror2.example.com/substitutes"
-
-./run-remote-steps.sh
-```
+A custom substitute server must serve substitutes signed by a key Guix already
+trusts (the official build farms' keys, or nonguix's); the installer does not
+authorize new keys.
 
 ---
 
 ## Auto-Detection
 
-If you don't set `GUIX_REGION`, the scripts will auto-detect based on your timezone:
+If `GUIX_REGION` is unset, empty or `auto`, the region comes from the
+timezone: `TIMEZONE` first, then `/etc/timezone`, then `TZ`.
 
-| Timezone Pattern | Detected Region |
-|-----------------|-----------------|
-| `Asia/Shanghai`, `Asia/Hong_Kong`, etc. | `asia` |
+| Timezone | Detected Region |
+|----------|-----------------|
+| `Asia/Shanghai`, `Asia/Hong_Kong`, `Asia/Tokyo`, `Asia/Seoul`, `Asia/Singapore` | `asia` |
 | `Europe/*`, `Africa/*` | `europe` |
 | `America/*`, `US/*` | `americas` |
-| Other | `global` |
+| anything else, or no timezone found | `global` |
+
+Only those five Asian timezones match; for example `Asia/Taipei` is `global`.
+Set `GUIX_REGION` explicitly if the table does not fit you.
+
+---
+
+## Seeing Which Mirrors Are Used
+
+At the start of system init (step 4) the installer logs one line:
+
+```
+[INFO] Mirrors: region=asia (detected from Asia/Shanghai) guix=https://mirror.sjtu.edu.cn/git/guix.git nonguix=https://gitlab.com/nonguix/nonguix.git substitutes=https://mirror.sjtu.edu.cn/guix https://mirrors.tuna.tsinghua.edu.cn/guix https://ci.guix.gnu.org https://bordeaux.guix.gnu.org
+```
+
+Step 4's "Environment variables used by this step" listing also shows
+`GUIX_REGION`, `GUIX_GIT_URL`, `NONGUIX_GIT_URL` and `GUIX_SUBSTITUTE_URLS`
+with their resolved values.
+
+Without installing anything, from a checkout:
+
+```bash
+go test ./lib/ -run TestMirrorResolutionDemo -v
+```
+
+The demo prints the `[INFO] Mirrors:` line for three scenarios it sets up
+itself: `GUIX_REGION=asia`, `TIMEZONE=Europe/Paris` with auto, and no mirror
+variables set (which falls back to `/etc/timezone` or `TZ`).
 
 ---
 
@@ -119,49 +166,34 @@ If you don't set `GUIX_REGION`, the scripts will auto-detect based on your timez
 - Substitutes: `https://mirrors.tuna.tsinghua.edu.cn/guix`
 - Documentation: https://mirrors.tuna.tsinghua.edu.cn/
 
-### Official Mirrors
+### Official
 
 **GNU Savannah**
 - Git: `https://git.savannah.gnu.org/git/guix.git`
-- Official Guix repository
 
-**CI Server**
+**CI build farm**
 - Substitutes: `https://ci.guix.gnu.org`
-- Primary binary cache
 
-**Bordeaux Build Farm**
+**Bordeaux build farm**
 - Substitutes: `https://bordeaux.guix.gnu.org`
-- European build farm
 
 ### Nonguix
 
 **GitLab**
 - Git: `https://gitlab.com/nonguix/nonguix.git`
-- Primary Nonguix repository (no mirrors known)
+- Substitutes: `https://substitutes.nonguix.org`
 
 ---
 
-## Adding New Mirrors
+## Adding a Mirror or Region
 
-To add a new mirror to the configuration:
-
-1. Edit `lib/mirrors.sh`
-
-2. Add your region/mirror in the `get_mirrors()` function:
-
-   ```bash
-   your_region)
-     echo "Detected region: Your Region - using your mirrors"
-     GUIX_GIT_URL="${GUIX_GIT_URL:-https://your-mirror.com/guix.git}"
-     NONGUIX_GIT_URL="${NONGUIX_GIT_URL:-https://gitlab.com/nonguix/nonguix.git}"
-     SUBSTITUTE_URLS=(
-       "https://your-mirror.com/substitutes"
-       "https://ci.guix.gnu.org"
-     )
-     ;;
-   ```
-
-3. Submit a pull request!
+1. Add the URL to `MirrorsFor` in `lib/mirrors.go` (and, for a new region, a
+   `Region` constant, a `ParseRegion` case and a `RegionFromTimezone` row).
+2. Update the table test `TestMirrorsFor_MatchesOldMirrorsSh` in
+   `lib/mirrors_test.go` and the reasoning in `lib/mirrors_purpose.txt`.
+3. Probe it first: `curl -sS -m 20 -o /dev/null -w '%{http_code}' <url>/nix-cache-info`
+   for substitutes, `git ls-remote --heads <url>` for Git.
+4. Only add substitute mirrors that serve officially signed narinfos.
 
 ---
 
@@ -169,43 +201,22 @@ To add a new mirror to the configuration:
 
 ### Mirror is slow or unreachable
 
-Override with a different region:
+Pick another region, or override the list:
 
 ```bash
 export GUIX_REGION="global"
-./run-remote-steps.sh
+# or
+export GUIX_SUBSTITUTE_URLS="https://ci.guix.gnu.org https://bordeaux.guix.gnu.org"
 ```
 
 ### Wrong region detected
 
-Manually specify your region:
+Check the `[INFO] Mirrors:` line, then set `GUIX_REGION` explicitly.
 
-```bash
-export GUIX_REGION="asia"
-./run-remote-steps.sh
-```
+### "unknown GUIX_REGION"
 
-### Want to see which mirrors are being used
-
-```bash
-# Source the mirror configuration
-source lib/mirrors.sh
-
-# Get mirrors for your region
-get_mirrors
-
-# Show configuration
-show_mirror_info
-```
-
----
-
-## Performance Tips
-
-1. **Use regional mirrors** when available (especially in Asia/China)
-2. **Test mirror speed** before installation if unsure
-3. **Use substitute servers** to avoid building from source
-4. **Set GUIX_REGION** explicitly for consistent behavior
+The value is not one of `auto`, `global`, `americas`/`us`/`na`,
+`europe`/`eu`, `asia`/`china`/`cn`. Fix or unset it.
 
 ---
 

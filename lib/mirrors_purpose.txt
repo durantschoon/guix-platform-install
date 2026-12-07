@@ -1,0 +1,129 @@
+lib/mirrors.go -- purpose, section by section
+=============================================
+
+Origin
+------
+Region-aware mirror selection was lib/mirrors.sh. It was deleted in 289c2dd
+("Refactor: Extract common code into lib/common.go") and never ported, while
+README.md and lib/mirrors.md kept describing it. This file restores it in Go.
+The old script is recoverable with: git show 289c2dd^:lib/mirrors.sh
+
+Region (type + constants)
+-------------------------
+A named type with four constants instead of bare strings, so a typo is a
+compile error and every switch on a region is visibly exhaustive. The set is
+closed: global, americas, europe, asia.
+
+ParseRegion
+-----------
+Accepts every spelling mirrors.sh accepted (asia|china|cn, europe|eu,
+americas|us|na, global), case-insensitively, plus "" and "auto" for
+auto-detection.
+
+Why an unknown value is an ERROR: mirrors.sh sent anything unrecognised to the
+global branch. A user who typed GUIX_REGION=chian would then get the slow
+path with no hint why, and only discover it after a long install. Failing at
+the start of the step, with the accepted values in the message, costs one
+retry instead. (The old docs even suggested GUIX_REGION=custom, which only
+"worked" because of that silent fallback; the per-field overrides below make
+it unnecessary.)
+
+RegionFromTimezone
+------------------
+The old detect_region case table, verbatim: five named Asian timezones map to
+asia; Europe/* and Africa/* to europe; America/* and US/* to americas;
+everything else (including UTC and "") to global.
+
+Statement of omission: you might be tempted to add more Asian timezones
+(Asia/Taipei, Asia/Kolkata, PRC, ...) or move Africa/* elsewhere. Do not do it
+here silently: this restoration deliberately reproduces the old behaviour, and
+changing the table changes which servers an install trusts to be fast. Raise
+it as a decision first.
+
+Why asia -> SJTU/TUNA: those university mirrors sit inside mainland China,
+where the official build farms are often slow to reach. Why europe ->
+bordeaux first: the Bordeaux build farm is in France. Why americas/global ->
+ci first: that was the installer's hard-coded order before regions came back,
+so these two regions are guaranteed unchanged behaviour.
+
+MirrorSet / MirrorsFor
+----------------------
+The per-region values from mirrors.sh, verbatim, including the nonguix URL
+spelled with ".git". Each call builds a fresh slice so one caller appending to
+its list can never change another caller's.
+
+The substitute list deliberately excludes https://substitutes.nonguix.org.
+Whether nonguix is queried is a property of the call site (nonguix platforms
+vs free-software platforms), not of the region; SubstituteURLList adds it
+first when asked.
+
+ApplyMirrorOverrides
+--------------------
+GUIX_GIT_URL, NONGUIX_GIT_URL and GUIX_SUBSTITUTE_URLS each override one field.
+
+Why per-field: mirrors.sh only honoured the Git overrides when BOTH were set,
+yet its own documentation presented them as individual overrides. Per-field is
+what the docs promised and what a user setting one variable expects.
+
+GUIX_SUBSTITUTE_URLS replaces the whole list rather than prepending, because
+the order is the preference order and only the user knows the one they want.
+Empty or whitespace-only values change nothing, so "export X=" is harmless.
+
+The function takes the values as arguments (pure), so tests need no
+environment manipulation.
+
+ResolveMirrorsFrom / ResolveMirrors / detectTimezone
+----------------------------------------------------
+ResolveMirrorsFrom is the pure composition (parse, detect, look up,
+override). ResolveMirrors is the only function that touches the outside
+world: it reads GUIX_REGION, the override variables, and the timezone from
+TIMEZONE (what the install State already uses), then /etc/timezone, then TZ.
+mirrors.sh used timedatectl; the Guix ISO has no systemd, so that call always
+fell back to UTC there.
+
+The result records whether the region was detected or set, and from what, so
+the log line can say why a region was chosen.
+
+DescribeMirrors / MirrorEnvironmentLines / PrintMirrorEnvironment
+-----------------------------------------------------------------
+DescribeMirrors renders the single "[INFO] Mirrors: ..." line logged at the
+start of system init. ASCII only: it is printed on the Guix ISO terminal.
+MirrorEnvironmentLines feeds step 4's "Environment variables used by this
+step" listing, showing resolved values rather than defaults.
+PrintMirrorEnvironment prints an [ERROR] row instead of aborting when
+GUIX_REGION is invalid, because the warnings listing only informs; the step
+itself fails when it resolves mirrors.
+
+SubstituteURLList / SubstituteURLsArg
+-------------------------------------
+Build the --substitute-urls value. Where nonguix is used it stays FIRST, as
+it was before: the nonguix kernel and firmware are only on that server, and
+putting it after the official servers would cost a miss on every lookup.
+
+UsesDefaultGuixURL / UsesDefaultSubstitutes / NonguixChannelURL
+---------------------------------------------------------------
+These exist so default installs generate byte-identical text to before:
+- with the default Guix URL, unpinned channel files keep "%default-channels";
+- with the default substitute list, the framework-dual system config keeps
+  "%default-substitute-urls";
+- the default nonguix URL is written in its historical channel spelling,
+  without ".git" (same repository; mirrors.sh spelled it with ".git").
+Any byte change in a generated channels.scm or config.scm is a reason for a
+reviewer to look twice; these keep that signal meaningful.
+
+SchemeStringList
+----------------
+Renders a non-default substitute list as (list "a" "b" ...) for config.scm.
+
+No new signing keys, ever
+-------------------------
+A mirror is only a different URL for the same signed history:
+- Git mirrors serve the same commits; the channel introduction (commit +
+  OpenPGP fingerprint) is unchanged, so "guix pull" / time-machine verify the
+  mirror's history exactly as they verify Savannah's. Pinned commits are
+  never touched by region selection.
+- SJTU and TUNA substitute mirrors serve narinfos signed with the official
+  build farms' keys, which %default-authorized-guix-keys already trusts.
+If a mirror ever needs its own signing key, it does not belong in this table:
+authorizing a key means trusting that operator to build anything. That is a
+decision for a human, not a region default.

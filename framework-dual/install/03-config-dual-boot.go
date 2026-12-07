@@ -176,7 +176,13 @@ func (s *Step03ConfigDualBoot) RunClean(state *State) error {
     // Note: Module filtering happens in generateMinimalConfig using known built-in modules
     // If kernel package is available, we could check it, but for now we use a static list
     // based on kernel 6.6.16 configuration
-    config := s.generateMinimalConfig(state, bootloader, targets)
+    // Region-aware mirrors (GUIX_REGION and overrides, see lib/mirrors.go):
+    // the installed system keeps fetching from the same mirrors.
+    mirrorResolution, err := lib.ResolveMirrors()
+    if err != nil {
+      return err
+    }
+    config := s.generateMinimalConfigWithMirrors(state, bootloader, targets, mirrorResolution.Mirrors)
 
     // Write to file
     if err := os.MkdirAll("/mnt/etc", 0755); err != nil {
@@ -202,7 +208,16 @@ func (s *Step03ConfigDualBoot) RunClean(state *State) error {
   return nil
 }
 
+// generateMinimalConfig generates the config with the default (global)
+// mirrors. Kept for callers that do not resolve mirrors themselves.
 func (s *Step03ConfigDualBoot) generateMinimalConfig(state *State, bootloader, targets string) string {
+  return s.generateMinimalConfigWithMirrors(state, bootloader, targets, lib.MirrorsFor(lib.RegionGlobal))
+}
+
+// generateMinimalConfigWithMirrors generates the config. mirrors supplies the
+// channel URLs and the guix-service-type substitute-urls; pinned commits and
+// channel introductions never depend on it.
+func (s *Step03ConfigDualBoot) generateMinimalConfigWithMirrors(state *State, bootloader, targets string, mirrors lib.MirrorSet) string {
   dataFS := ""
   if state.HomePartition != "" {
     // no-atime goes in 'flags', NOT in 'options'.
@@ -275,7 +290,7 @@ func (s *Step03ConfigDualBoot) generateMinimalConfig(state *State, bootloader, t
 (define %%framework-dual-channels
   (list (channel
          (name 'guix)
-         (url "https://git.savannah.gnu.org/git/guix.git")
+         (url "%s")
          (branch "master")
          (commit "%s")
          (introduction
@@ -285,7 +300,7 @@ func (s *Step03ConfigDualBoot) generateMinimalConfig(state *State, bootloader, t
             "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"))))
         (channel
          (name 'nonguix)
-         (url "https://gitlab.com/nonguix/nonguix")
+         (url "%s")
          (branch "master")
          (commit "%s")
          (introduction
@@ -305,7 +320,18 @@ func (s *Step03ConfigDualBoot) generateMinimalConfig(state *State, bootloader, t
   (q #C1FD53E5D4CE971933EC50C9F307AE2171A2D3B52C804642A7A35F84F3A4EA98#)
   )
  )"))
-`, lib.FrameworkDualPinDate, lib.FrameworkDualGuixCommit, lib.FrameworkDualNonguixCommit)
+`, lib.FrameworkDualPinDate, mirrors.GuixGitURL, lib.FrameworkDualGuixCommit,
+    lib.NonguixChannelURL(mirrors), lib.FrameworkDualNonguixCommit)
+
+  // The substitute list the installed system queries after nonguix. With the
+  // default mirrors this stays %default-substitute-urls (unchanged text);
+  // otherwise the resolved list, so the system keeps using its mirrors.
+  // Only URLs change: every listed server serves narinfos signed with keys
+  // already in %default-authorized-guix-keys.
+  substituteTail := "%default-substitute-urls"
+  if !lib.UsesDefaultSubstitutes(mirrors) {
+    substituteTail = lib.SchemeStringList(mirrors.SubstituteURLs)
+  }
 
   // Kernel arguments removed from the template below, and why. These are named
   // here rather than in the generated config so that grepping a deployed
@@ -599,7 +625,7 @@ servers=9.9.9.9,1.1.1.1
                  (channels %%framework-dual-channels)
                  (substitute-urls
                   (cons "https://substitutes.nonguix.org"
-                        %%default-substitute-urls))
+                        %s))
                  (authorized-keys
                   (cons %%nonguix-signing-key
                         %%default-authorized-guix-keys))))))))
@@ -615,6 +641,7 @@ servers=9.9.9.9,1.1.1.1
     state.UserName,          // name
     state.FullName,          // comment
     state.UserName,          // for home-directory
+    substituteTail,          // substitute-urls after nonguix (mirrors)
   )
 
   return config
