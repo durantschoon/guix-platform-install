@@ -59,19 +59,11 @@ echo ""
 # Verify postinstall customize scripts
 echo "Verifying postinstall customize scripts..."
 for platform in cloudzy framework framework-dual raspberry-pi; do
-    if [ -f "$platform/postinstall/customize" ]; then
-        verify_file "$platform/postinstall/customize" "Post-Install Customization Scripts"
-    elif [ -f "$platform/postinstall/customize.scm" ]; then
-        # cloudzy, framework, framework-dual: the bash menu is gone; the
-        # Guile menu is the one to verify (postinstall/LAYOUT.md)
+    # Every platform's menu is the Guile customize.scm (postinstall/LAYOUT.md)
+    if [ -f "$platform/postinstall/customize.scm" ]; then
         verify_file "$platform/postinstall/customize.scm" "Post-Install Customization Scripts"
     fi
 done
-echo ""
-
-# Verify other library scripts
-echo "Verifying library scripts..."
-verify_file "lib/postinstall.sh" "Critical Shell Scripts"
 echo ""
 
 echo "=== Verification Complete ==="

@@ -856,32 +856,20 @@ else
     mkdir -p "$CUSTOMIZE_DIR"
 
     REPO_BASE="https://raw.githubusercontent.com/durantschoon/guix-platform-install/main"
-    if [ "$PLATFORM" = "raspberry-pi" ]; then
-        # raspberry-pi still uses its bash customize menu
-        if wget -q -O "$CUSTOMIZE_DIR/customize" "$REPO_BASE/$PLATFORM/postinstall/customize"; then
-            chmod +x "$CUSTOMIZE_DIR/customize"
-            echo "[OK] Downloaded customize script"
-        else
-            echo "[WARN] Failed to download customization tools"
-            echo "      You can download manually after first boot"
-        fi
+    # Every platform's menu is Guile and needs the tree in
+    # postinstall/LAYOUT.md. Fetch only the bootstrap here; it downloads and
+    # checksum-verifies that tree after first boot, so the file list lives in
+    # lib/bootstrap-postinstall.scm (and its Go twin), not in a third copy.
+    if wget -q -O "$CUSTOMIZE_DIR/bootstrap-postinstall.scm" "$REPO_BASE/lib/bootstrap-postinstall.scm"; then
+        chmod +x "$CUSTOMIZE_DIR/bootstrap-postinstall.scm"
+        echo "[OK] Downloaded lib/bootstrap-postinstall.scm"
+        echo "      After first boot, log in as $USERNAME and run:"
+        echo "        guix shell curl go -- guile --no-auto-compile -s ~/guix-customize/bootstrap-postinstall.scm"
+        echo "      It downloads the customize menu into ~/guix-customize, verifies"
+        echo "      it against SOURCE_MANIFEST.txt, then: ~/guix-customize/customize"
     else
-        # cloudzy, framework, framework-dual: the menu is Guile and needs the
-        # tree in postinstall/LAYOUT.md. Fetch only the bootstrap here; it
-        # downloads and checksum-verifies that tree after first boot, so the
-        # file list lives in lib/bootstrap-postinstall.scm (and its Go twin),
-        # not in a third copy.
-        if wget -q -O "$CUSTOMIZE_DIR/bootstrap-postinstall.scm" "$REPO_BASE/lib/bootstrap-postinstall.scm"; then
-            chmod +x "$CUSTOMIZE_DIR/bootstrap-postinstall.scm"
-            echo "[OK] Downloaded lib/bootstrap-postinstall.scm"
-            echo "      After first boot, log in as $USERNAME and run:"
-            echo "        guix shell curl go -- guile --no-auto-compile -s ~/guix-customize/bootstrap-postinstall.scm"
-            echo "      It downloads the customize menu into ~/guix-customize, verifies"
-            echo "      it against SOURCE_MANIFEST.txt, then: ~/guix-customize/customize"
-        else
-            echo "[WARN] Failed to download lib/bootstrap-postinstall.scm"
-            echo "      You can download manually after first boot"
-        fi
+        echo "[WARN] Failed to download lib/bootstrap-postinstall.scm"
+        echo "      You can download manually after first boot"
     fi
 
     # Set ownership

@@ -1,0 +1,82 @@
+raspberry-pi/postinstall/customize.scm -- purpose and justification
+====================================================================
+
+What this file is for
+---------------------
+
+The post-install customize menu for a Raspberry Pi 4 running Guix.  A port of
+the bash raspberry-pi/postinstall/customize (deleted in the same change):
+same keys w, 1, 2, 3, 5, s, d, f, r, e, v, q, same screen, same config edits.
+
+Reached as ~/guix-customize/customize (a symlink); the tree it runs in is
+postinstall/LAYOUT.md, the same tree the other three platforms get.
+
+Shebang, the inline bootstrap block, config-file / backup-dir, the menu as
+data, recipes as subprocesses, /dev/tty input and main running only when
+executed are the same as in the other three menus; the reasons are written
+once in framework-dual/postinstall/customize_purpose.txt and
+postinstall/lib_purpose.txt.
+
+
+Why the Pi has its own SSH, desktop and packages edits
+------------------------------------------------------
+
+The Pi's bash menu never used the shared lib.sh edits.  It ran its own sed
+commands on /etc/config.scm.  The shared add-ssh / add-desktop / add-packages
+in lib.scm edit through guile-config-helper and write different text (and
+add-packages adds go, which the Pi list did not).  Calling the shared ones
+would change what the Pi's options write, so the Pi keeps its own:
+
+- pi-add-ssh, pi-add-packages, pi-add-desktop run the Pi's exact sed commands
+  through lib.scm's safe-edit-config (temp copy, sudo when needed).  The
+  config text is therefore byte-identical to the bash result.
+- The decision for the desktop was made by a test, not by reading:
+  test-customize.scm section 10 runs the shared add-desktop on the fixture
+  and checks it is NOT byte-identical to the frozen bash Pi result, and runs
+  pi-add-desktop for choices 1-4 (and 0) against the frozen bash results.
+- config-has? is grep -q with a fixed string.  config-line-matches? is grep -q
+  with a regular expression, matched line by line so `.' does not cross a
+  newline, as in grep ("services.*append").
+- The picker is the Pi's: 1 GNOME, 2 Xfce, 3 MATE, 4 LXQt, 0 cancel.  Its
+  info and warning text is the bash text, check marks written [OK].
+
+
+Option by option
+----------------
+
+- w: prints "WiFi firmware requires nonguix channel. See option 5 first."
+  and nothing else, as the bash did.  It does not add WiFi support despite
+  its label; that is listed as an open question, not changed here.
+- 1, 2, 3: the Pi edits above, each behind backup-config.
+- 5: the shared add-nonguix-info with #:generate-default "N".  The Pi's bash
+  asked "[y/N]" (its ask_yes ignored the default_yes argument), so Enter
+  means no, unlike the other menus.  Generated channels now carry
+  introductions (see postinstall/lib_purpose.txt).
+- s, d, f: postinstall/recipes/add/{spacemacs,development,fonts}.scm as
+  child processes, as on the other platforms.
+- r, e, v: the shared reconfigure (with its confirmation), edit-config and
+  view-config.  v does not pause.
+- q: Goodbye.
+
+
+Differences from the bash
+-------------------------
+
+- Input is read from /dev/tty, not stdin.
+- Check marks are printed as [OK]; [warn]/[err] are [WARN]/[ERROR].
+- A failing or invalid option reports and returns to the menu.  Under the
+  bash `set -e' an invalid desktop choice (return 1) ended the whole menu,
+  and so did option 5 answered "y": it called an undefined `success', and
+  in the delivered tree lib/postinstall.sh was not where it looked.
+- End of input at the desktop picker counts as 0 (cancel).
+- s, d, f run the .scm recipes instead of sourcing the add-*.sh recipes.
+
+
+Statements of omission
+----------------------
+
+- add_framework_hardware: the bash file defined it (a copy of the Framework
+  13 firmware edit) but no key called it.  Dead code; not ported.
+- No GUIX_REGION handling for channels: see postinstall/lib_purpose.txt.
+- raspberry-pi/postinstall/templates/ (setup-config.sh and the config-pi*.txt
+  files) are separate tools, not part of this menu, and are unchanged.

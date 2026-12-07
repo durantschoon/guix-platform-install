@@ -1,6 +1,6 @@
 # Shared Post-Installation Recipes
 
-Common customization recipes that work across all platforms (cloudzy, framework, framework-dual),
+Common customization recipes that work across all platforms (cloudzy, framework, framework-dual, raspberry-pi),
 and the Guile menus that run them.
 
 ## What Are Recipes?
@@ -144,8 +144,9 @@ The installer (`lib.DownloadCustomizationTools`) and
 ### Integration with the customize menus
 
 The menus are Guile: `cloudzy/postinstall/customize.scm`,
-`framework/postinstall/customize.scm` and
-`framework-dual/postinstall/customize.scm`. Each one loads
+`framework/postinstall/customize.scm`,
+`framework-dual/postinstall/customize.scm` and
+`raspberry-pi/postinstall/customize.scm`. Each one loads
 `postinstall/lib.scm` and describes its menu as data, a list of
 `(key label action)` entries, which the shared `run-menu` runs. Menu input
 is read from `/dev/tty`, never stdin.
@@ -212,9 +213,8 @@ as `"\x1b["`, never `"\033["`. Prompts read `/dev/tty`.
 
 5. **Document it** in this README
 
-The bash recipes `postinstall/recipes/add-*.sh` and `postinstall/lib.sh`
-remain only for `raspberry-pi/postinstall/customize`, which has not been
-converted yet.
+The bash recipes (`postinstall/recipes/add-*.sh`) and `postinstall/lib.sh`
+are gone; every platform's menu runs the Guile recipes above.
 
 ---
 
@@ -286,6 +286,7 @@ converted yet.
   - `cloudzy/postinstall/customize.scm` - VPS/server focus
   - `framework/postinstall/customize.scm` - Laptop single-boot
   - `framework-dual/postinstall/customize.scm` - Laptop dual-boot
+  - `raspberry-pi/postinstall/customize.scm` - Raspberry Pi 4
 - Installed layout: [LAYOUT.md](LAYOUT.md)
 - Main customization guide: `CUSTOMIZATION.md`
 - Repository structure: [`../docs/STRUCTURE.md`](../docs/STRUCTURE.md)

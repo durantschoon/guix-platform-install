@@ -333,8 +333,9 @@ WiFi on Raspberry Pi 4 may require proprietary firmware (from nonguix):
 ### 3. Use Shared Recipes
 
 ```bash
-# Copy customize tool to Raspberry Pi
-chmod +x customize
+# The customize menu (raspberry-pi/postinstall/customize.scm, Guile) is
+# installed in ~/guix-customize; see postinstall/LAYOUT.md
+cd ~/guix-customize
 ./customize
 
 # Use shared recipes:

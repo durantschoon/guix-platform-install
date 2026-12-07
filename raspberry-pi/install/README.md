@@ -54,7 +54,7 @@ Complete documentation for building Raspberry Pi images on Apple Silicon:
 
 ### ✅ **Post-Installation Customization**
 
-- `raspberry-pi/postinstall/customize` - Interactive menu
+- `raspberry-pi/postinstall/customize.scm` - Interactive menu (Guile)
 - Access to shared recipes (Spacemacs, dev tools, fonts)
 - Pi-specific tips (lightweight desktops, etc.)
 

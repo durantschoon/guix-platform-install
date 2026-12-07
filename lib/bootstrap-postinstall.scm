@@ -86,8 +86,7 @@
     (if (system* (format #f "curl -fsSL ~s -o ~s" url local-path))
         (begin
           ;; Make executable if it's a script
-          (when (or (string-suffix? ".sh" local-path)
-                    (string-suffix? ".scm" local-path)
+          (when (or (string-suffix? ".scm" local-path)
                     (string-suffix? "customize" local-path))
             (chmod local-path #o755))
           #t)
@@ -103,10 +102,11 @@
 ;;; lib/common.go: lib/common_test.go (TestCustomizationFilesMatchBootstrap)
 ;;; reads THIS form and compares.  Keep it self-contained (core Guile only)
 ;;; so the test can evaluate it without running main.
-;;; raspberry-pi is not a layout platform: it keeps its legacy bash download.
+;;; Every platform, raspberry-pi included, is a layout platform.
 ;;; ---------------------------------------------------------------------------
 (define (customization-files platform)
-  "Repository paths of the layout files for PLATFORM, a layout platform."
+  "Repository paths of the layout files for PLATFORM: cloudzy, framework,
+   framework-dual or raspberry-pi."
   (list (string-append platform "/postinstall/customize.scm")
         "postinstall/lib.scm"
         "postinstall/recipes/add/spacemacs.scm"
@@ -131,7 +131,9 @@
             #f))
       #f))
 
-;;; Verify file checksum against manifest
+;;; Verify file checksum against manifest (lenient: a missing or unlisted
+;;; file passes).  No caller since raspberry-pi moved to the layout; left in
+;;; place for the user to decide whether to delete it.
 (define (verify-checksum filepath manifest-content)
   (if (not (file-exists? filepath))
       (begin
@@ -172,7 +174,7 @@
 
 ;;; Strict verification for the layout files: a missing file, a file the
 ;;; manifest does not list, and a mismatch all FAIL.  (verify-checksum above
-;;; passes the first two; it is kept unchanged for raspberry-pi.)
+;;; passes the first two.)
 (define (verify-checksum-strict filepath manifest-content)
   (let ((expected-hash (manifest-hash-for filepath manifest-content)))
     (cond
@@ -219,16 +221,14 @@
   (unless (file-exists? path)
     (system* (format #f "mkdir -p ~s" path))))
 
-;;; Check if Go command is available and return its path
+;;; Check if Go command is available and return its path.
+;;; Same search order as before, in Guile instead of a `bash -c' pipeline:
+;;; the first `go' on PATH, then the system profile, then ~/.guix-profile.
 (define (go-path)
-  ;; Use bash to run 'command -v go' since command is a bash builtin
-  ;; Also check common Go locations as fallback
-  (let* ((port (open-input-pipe "bash -c 'command -v go 2>/dev/null || which go 2>/dev/null || ([ -f /run/current-system/profile/bin/go ] && echo /run/current-system/profile/bin/go) || ([ -f ~/.guix-profile/bin/go ] && echo ~/.guix-profile/bin/go) || echo'"))
-         (output (read-line port))
-         (status (close-pipe port)))
-    (if (and (zero? status) (string? output) (not (string-null? output)) (> (string-length output) 0))
-        output
-        #f)))
+  (or (search-path (parse-path (or (getenv "PATH") "")) "go")
+      (find file-exists?
+            (list "/run/current-system/profile/bin/go"
+                  (string-append (or (getenv "HOME") "") "/.guix-profile/bin/go")))))
 
 ;;; Check if Go is available
 (define (go-available?)
@@ -353,53 +353,8 @@
                                read-string)))
 
         (let ((verify-failed
-               (if (not (string=? platform "raspberry-pi"))
-                   ;; Guile layout (postinstall/LAYOUT.md); every file verified
-                   (not (install-layout platform manifest-content))
-                   ;; raspberry-pi: the legacy bash download, unchanged
-                   (begin
-                    ;; Download Guile library
-                    (msg "Downloading Guile library scripts")
-                    (mkdir-p "lib")
-                    (download-file "lib/guile-config-helper.scm" "lib/guile-config-helper.scm")
-
-                    ;; Download platform-specific customize script
-                    (msg (format #f "Downloading ~a customize script" platform))
-                    (mkdir-p (string-append platform "/postinstall"))
-                    (download-file (string-append platform "/postinstall/customize")
-                                  (string-append platform "/postinstall/customize"))
-
-                    ;; Create convenience symlink
-                    (when (file-exists? "customize")
-                      (delete-file "customize"))
-                    (symlink (string-append platform "/postinstall/customize") "customize")
-
-                    ;; Download shared recipes
-                    (msg "Downloading shared recipe scripts")
-                    (mkdir-p "postinstall/recipes")
-                    (download-file "postinstall/recipes/add-spacemacs.sh"
-                                  "postinstall/recipes/add-spacemacs.sh")
-                    (download-file "postinstall/recipes/add-development.sh"
-                                  "postinstall/recipes/add-development.sh")
-                    (download-file "postinstall/recipes/add-fonts.sh"
-                                  "postinstall/recipes/add-fonts.sh")
-
-                    ;; Download postinstall library (for channel management)
-                    (download-file "lib/postinstall.sh" "lib/postinstall.sh")
-
-                    ;; Download shared postinstall library (for customize scripts)
-                    (download-file "postinstall/lib.sh" "postinstall/lib.sh")
-
-                    ;; Verify all downloads
-                    (msg "Verifying checksums")
-                    (newline)
-
-                    (not (and (verify-checksum "lib/guile-config-helper.scm" manifest-content)
-                              (verify-checksum (string-append platform "/postinstall/customize")
-                                               manifest-content)
-                              (verify-checksum "lib/postinstall.sh" manifest-content)
-                              (verify-checksum "postinstall/lib.sh" manifest-content)))))))
-
+               ;; Guile layout (postinstall/LAYOUT.md); every file verified
+               (not (install-layout platform manifest-content))))
           (newline)
 
           (if verify-failed

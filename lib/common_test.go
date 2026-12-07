@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -1175,11 +1176,14 @@ func downloadedPaths(files []RemoteFile) []string {
 	return paths
 }
 
+// layoutPlatforms are the platforms with a customize menu; all four use the
+// layout of postinstall/LAYOUT.md.
+var layoutPlatforms = []string{"cloudzy", "framework", "framework-dual", "raspberry-pi"}
+
 // TestCustomizationFiles checks the delivered tree per platform: exactly the
-// LAYOUT paths, the right platform menu behind ./customize, no .sh anywhere;
-// raspberry-pi unchanged from its previous list.
+// LAYOUT paths, the right platform menu behind ./customize, no .sh anywhere.
 func TestCustomizationFiles(t *testing.T) {
-	for _, platform := range []string{"cloudzy", "framework", "framework-dual"} {
+	for _, platform := range layoutPlatforms {
 		t.Run(platform, func(t *testing.T) {
 			files := CustomizationFiles(platform)
 
@@ -1210,20 +1214,6 @@ func TestCustomizationFiles(t *testing.T) {
 			}
 		})
 	}
-
-	t.Run("raspberry-pi unchanged", func(t *testing.T) {
-		want := []RemoteFile{
-			{RepoPath: "raspberry-pi/postinstall/customize", LocalPath: "customize"},
-			{RepoPath: "postinstall/recipes/add-spacemacs.sh", LocalPath: "recipes/add-spacemacs.sh", Optional: true, Overwrite: true},
-			{RepoPath: "postinstall/recipes/add-doom-emacs.sh", LocalPath: "recipes/add-doom-emacs.sh", Optional: true, Overwrite: true},
-			{RepoPath: "postinstall/recipes/add-vanilla-emacs.sh", LocalPath: "recipes/add-vanilla-emacs.sh", Optional: true, Overwrite: true},
-			{RepoPath: "postinstall/recipes/add-development.sh", LocalPath: "recipes/add-development.sh", Optional: true, Overwrite: true},
-			{RepoPath: "postinstall/recipes/add-fonts.sh", LocalPath: "recipes/add-fonts.sh", Optional: true, Overwrite: true},
-		}
-		if got := CustomizationFiles("raspberry-pi"); !reflect.DeepEqual(got, want) {
-			t.Errorf("raspberry-pi:\n got  %+v\n want %+v", got, want)
-		}
-	})
 }
 
 // bootstrapListScript evaluates ONLY the customization-files form of
@@ -1253,7 +1243,7 @@ func TestCustomizationFilesMatchBootstrap(t *testing.T) {
 	if err != nil {
 		t.Skip("guile not on PATH; Go/Guile layout agreement not checked here")
 	}
-	for _, platform := range []string{"cloudzy", "framework", "framework-dual"} {
+	for _, platform := range layoutPlatforms {
 		t.Run(platform, func(t *testing.T) {
 			cmd := exec.Command(guile, "--no-auto-compile", "-c", bootstrapListScript, platform)
 			out, err := cmd.CombinedOutput()
@@ -1267,5 +1257,53 @@ func TestCustomizationFilesMatchBootstrap(t *testing.T) {
 				t.Errorf("bootstrap and Go disagree:\n guile %v\n go    %v", guileList, goList)
 			}
 		})
+	}
+}
+
+// channelIntroductionPattern captures (commit, fingerprint) from each
+// make-channel-introduction form in a channels.scm text.
+var channelIntroductionPattern = regexp.MustCompile(`make-channel-introduction\s+"([0-9a-f]+)"\s+\(openpgp-fingerprint\s+"([^"]+)"`)
+
+// channelIntroductions returns the sorted "commit|fingerprint" pairs in text.
+func channelIntroductions(text string) []string {
+	var pairs []string
+	for _, m := range channelIntroductionPattern.FindAllStringSubmatch(text, -1) {
+		pairs = append(pairs, m[1]+"|"+m[2])
+	}
+	sort.Strings(pairs)
+	return pairs
+}
+
+// TestChannelIntroductionsMatchGuile: the channel introductions the
+// post-install menus write (channels-scm-text in postinstall/lib.scm) are the
+// ones the installer writes (NonguixChannelsContent, whose framework-dual
+// form carries both the guix and the nonguix introduction). Needs guile.
+func TestChannelIntroductionsMatchGuile(t *testing.T) {
+	guile, err := exec.LookPath("guile")
+	if err != nil {
+		t.Skip("guile not on PATH; Go/Guile channel introductions not compared here")
+	}
+	script := `(load "../postinstall/lib.scm") (display (channels-scm-text "https://g.example/guix" "https://n.example/nonguix"))`
+	out, err := exec.Command(guile, "--no-auto-compile", "-c", script).Output()
+	if err != nil {
+		t.Fatalf("guile failed: %v\n%s", err, out)
+	}
+	guileIntros := channelIntroductions(string(out))
+	goIntros := channelIntroductions(NonguixChannelsContent("framework-dual", MirrorsFor(RegionGlobal)))
+	if len(goIntros) != 2 {
+		t.Fatalf("expected 2 introductions in the Go channels text, got %v", goIntros)
+	}
+	if !reflect.DeepEqual(guileIntros, goIntros) {
+		t.Errorf("channel introductions differ:\n guile %v\n go    %v", guileIntros, goIntros)
+	}
+	wantGuix := guixChannelIntroductionCommit + "|" + guixChannelIntroductionFingerprint
+	found := false
+	for _, pair := range guileIntros {
+		if pair == wantGuix {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("guile channels lack the guix introduction %q: %v", wantGuix, guileIntros)
 	}
 }

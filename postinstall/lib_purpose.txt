@@ -4,9 +4,10 @@ postinstall/lib.scm -- purpose and justification
 What this file is for
 ---------------------
 
-The shared library every Guile customize menu loads: cloudzy, framework and
-framework-dual customize.scm.  It replaced postinstall/lib.sh for those three
-platforms (lib.sh remains for raspberry-pi only).  It holds everything a
+The shared library every Guile customize menu loads: cloudzy, framework,
+framework-dual and raspberry-pi customize.scm.  It replaced postinstall/lib.sh
+(deleted, with lib/postinstall.sh, once raspberry-pi moved to Guile).  No
+procedure here runs bash.  It holds everything a
 menu needs that is not specific to one platform: output helpers, finding the
 install root, terminal input, the menu loop, recipe dispatch, and the config
 edits that lib.sh used to provide (SSH, desktop, packages, console font,
@@ -44,7 +45,7 @@ Resolving first gives one answer for both entry points.
 
 Each menu repeats this walk inline (a few lines) because it must find
 lib.scm before it can call anything in it.  Those lines are identical in all
-three menus and must stay so.
+four menus and must stay so.
 
 
 Terminal input (current-menu-input, tty-input-port, menu-input-port)
@@ -139,9 +140,42 @@ kept as is; the config tests compare against the bash results.
   faithfully; it is listed as an open question, not fixed here.
 - reconfigure keeps the confirmation and the desktop reminder; the actual
   `sudo guix system reconfigure' is a keyword runner so tests never run it.
-- add-nonguix-info still generates channels only when lib/postinstall.sh is
-  present, which the layout does not deliver; without it the manual
-  instructions are printed.  Unchanged from before.
+- add-nonguix-info: see "Channels" below.  #:generate-default is the
+  answer Enter gives to "Generate channels.scm ...?": "Y" for the shared
+  menus (as before), "N" for raspberry-pi, whose bash asked [y/N].
+
+
+Channels (channels-scm-text, channel-urls-from-environment, add-nonguix-info)
+-----------------------------------------------------------------------------
+
+channels-scm-text is pure: two URLs in, the text of a channels.scm out --
+the guix and the nonguix channel, branch master, each with its
+introduction.  add-nonguix-info writes it to ~/.config/guix/channels.scm.
+
+Deliberate behaviour change: the channels now carry introductions.  The
+bash generator (lib/postinstall.sh generate_channels_scm, deleted) wrote
+both channels WITHOUT an introduction, and `guix pull' cannot authenticate
+a channel that has none.  The values are
+the official ones and must equal lib/common.go (guixChannelIntroduction*
+and NonguixChannelsContent); TestChannelIntroductionsMatchGuile in
+lib/common_test.go compares them, and test-customize.scm section 11 checks
+them against values written out in the test.
+
+Before this change add-nonguix-info shelled out to `bash -c "source
+lib/postinstall.sh && generate_channels_scm"`, but the layout never
+delivered lib/postinstall.sh, so on an installed system the cloudzy,
+framework and framework-dual menus always fell back to printing manual
+instructions.  Now generation works with nothing beyond lib.scm.
+
+URLs: GUIX_GIT_URL and NONGUIX_GIT_URL when set and non-empty (bash's
+${VAR:-default}), otherwise https://git.savannah.gnu.org/git/guix.git and
+https://gitlab.com/nonguix/nonguix (the spelling the installer writes in
+channels.scm).
+
+Omission: GUIX_REGION is NOT consulted here.  The installer resolves a
+region to mirror URLs in lib/mirrors.go; porting that table to Guile (or
+sharing it) is separate work.  Until then a post-install user who wants a
+regional mirror sets GUIX_GIT_URL / NONGUIX_GIT_URL.
 
 
 Statements of omission
@@ -150,5 +184,7 @@ Statements of omission
 - No Guile module (define-module): the menus `load' this file into
   (guile-user), as cloudzy already did.  A module would need a load path the
   installed tree does not set up.
-- No raspberry-pi support: its menu sources lib/postinstall.sh and has its
-  own desktop and WiFi flows.
+- The raspberry-pi SSH, desktop and packages edits are not here: the Pi's
+  bash used its own sed commands, which write different text from the
+  shared edits, so they live in raspberry-pi/postinstall/customize.scm
+  (see its purpose file).

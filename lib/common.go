@@ -4695,36 +4695,17 @@ type RemoteFile struct {
 	Overwrite  bool   // fetched again even when present (legacy raspberry-pi recipes)
 }
 
-// legacyRaspberryPiRecipes are the bash recipes raspberry-pi still receives,
-// flat in recipes/, exactly as before the Guile layout existed.
-var legacyRaspberryPiRecipes = []string{"add-spacemacs.sh", "add-doom-emacs.sh", "add-vanilla-emacs.sh", "add-development.sh", "add-fonts.sh"}
-
 // CustomizationFiles says which files DownloadCustomizationTools puts where,
 // for platform. Pure: no I/O.
 //
-// Every platform except raspberry-pi gets the Guile layout of
-// postinstall/LAYOUT.md: the platform's customize.scm, postinstall/lib.scm,
-// the five .scm recipes and lib/guile-config-helper.scm, each at its
-// repository path, plus a customize symlink to the platform menu. The file
-// list must equal customization-files in lib/bootstrap-postinstall.scm
-// (TestCustomizationFilesMatchBootstrap checks this).
-//
-// raspberry-pi keeps its previous list unchanged: the bash customize at
-// ./customize and the bash recipes flat in recipes/.
+// Every platform (cloudzy, framework, framework-dual, raspberry-pi) gets the
+// Guile layout of postinstall/LAYOUT.md: the platform's customize.scm,
+// postinstall/lib.scm, the five .scm recipes and lib/guile-config-helper.scm,
+// each at its repository path, plus a customize symlink to the platform menu.
+// The file list must equal customization-files in
+// lib/bootstrap-postinstall.scm (TestCustomizationFilesMatchBootstrap checks
+// this).
 func CustomizationFiles(platform string) []RemoteFile {
-	if platform == "raspberry-pi" {
-		files := []RemoteFile{{RepoPath: "raspberry-pi/postinstall/customize", LocalPath: "customize"}}
-		for _, recipe := range legacyRaspberryPiRecipes {
-			files = append(files, RemoteFile{
-				RepoPath:  "postinstall/recipes/" + recipe,
-				LocalPath: "recipes/" + recipe,
-				Optional:  true,
-				Overwrite: true,
-			})
-		}
-		return files
-	}
-
 	menu := platform + "/postinstall/customize.scm"
 	paths := []string{
 		menu,
@@ -4796,54 +4777,10 @@ For more examples and detailed guides, see:
 https://github.com/durantschoon/guix-platform-install/blob/main/postinstall/CUSTOMIZATION.md
 `
 
-// legacyRaspberryPiReadme is the README.txt raspberry-pi has always received.
-const legacyRaspberryPiReadme = `# Guix System Customization Tools
-
-This directory contains tools to customize your minimal Guix installation.
-
-## Quick Start
-
-After first boot, run:
-
-    cd ~/guix-customize
-    ./customize
-
-This will launch an interactive menu to add:
-- SSH service (critical for VPS!)
-- Desktop environments
-- Common packages
-- And more...
-
-## Manual Customization
-
-You can also edit /etc/config.scm directly:
-
-    sudo nano /etc/config.scm
-    sudo guix system reconfigure /etc/config.scm
-
-## Shared Recipes
-
-The recipes/ directory contains modular scripts:
-- add-spacemacs.sh - Install Spacemacs (Emacs distribution with Vim keybindings)
-- add-doom-emacs.sh - Install Doom Emacs (modern, fast Emacs framework)
-- add-vanilla-emacs.sh - Install vanilla Emacs with minimal configuration
-- add-development.sh - Install dev tools (git, vim, gcc, etc.)
-- add-fonts.sh - Install programming and system fonts
-
-Run them individually:
-
-    ./recipes/add-doom-emacs.sh
-
-## Documentation
-
-For more examples and detailed guides, see:
-https://github.com/durantschoon/guix-platform-install/blob/main/CUSTOMIZATION.md
-`
-
 // DownloadCustomizationTools downloads customization tools to user's home directory.
 // What goes where is decided by CustomizationFiles; this function does the I/O.
-// Idempotent: an existing file or link is not overwritten (except the legacy
-// raspberry-pi recipes, which were always re-fetched).
+// Idempotent: an existing file or link is not overwritten (unless an entry
+// sets Overwrite; no layout entry does).
 func DownloadCustomizationTools(platform string, username string) error {
 	fmt.Println()
 	PrintSectionHeader("Installing Customization Tools")
@@ -4901,11 +4838,7 @@ func DownloadCustomizationTools(platform string, username string) error {
 		fmt.Printf("Downloaded %s\n", f.LocalPath)
 	}
 
-	readmeContent := customizationReadme
-	if platform == "raspberry-pi" {
-		readmeContent = legacyRaspberryPiReadme
-	}
-	if err := os.WriteFile(filepath.Join(destDir, "README.txt"), []byte(readmeContent), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(destDir, "README.txt"), []byte(customizationReadme), 0644); err != nil {
 		return err
 	}
 

@@ -432,8 +432,8 @@ cd ~/guix-customize
 ./customize
 # Use menu to add desktop and common packages
 # Or run individual recipes:
-./recipes/add-development.sh  # Adds git, vim, gcc, etc.
-./recipes/add-spacemacs.sh    # Adds Spacemacs editor
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/development.scm  # git, vim, gcc, etc.
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/spacemacs.scm    # Spacemacs editor
 ```
 
 Or manually edit /etc/config.scm to add development tools.

@@ -5,10 +5,12 @@
 ;;; test-customize.scm --- Tests for the Guile customize menus
 ;;;
 ;;; Covers postinstall/lib.scm (resolve-install-root, run-menu, recipe
-;;; dispatch, console font) and the cloudzy, framework and framework-dual
-;;; customize.scm menus.  Offline: nothing here runs `guix system
-;;; reconfigure', touches /etc/config.scm or reads the terminal.  Config
-;;; edits run on copies of postinstall/tests/test-config.scm.
+;;; dispatch, console font, channels) and the cloudzy, framework,
+;;; framework-dual and raspberry-pi customize.scm menus.  Offline: nothing
+;;; here runs `guix system reconfigure' or `guix pull', touches
+;;; /etc/config.scm or reads the terminal.  Config edits run on copies of
+;;; postinstall/tests/test-config.scm; the bash results they are compared
+;;; with are frozen as literals (the bash files no longer exist).
 ;;;
 ;;; Run: guile --no-auto-compile -s postinstall/tests/test-customize.scm
 
@@ -81,7 +83,7 @@
           (or (scandir dir) '())))
 
 ;;; ---------------------------------------------------------------------------
-;;; Load the library and the three menus (their main does not run on load)
+;;; Load the library and the four menus (their main does not run on load)
 ;;; ---------------------------------------------------------------------------
 
 (unsetenv "INSTALL_ROOT")
@@ -90,11 +92,13 @@
 (load (repo "framework/postinstall/customize.scm"))
 (load (repo "framework-dual/postinstall/customize.scm"))
 (load (repo "cloudzy/postinstall/customize.scm"))
+(load (repo "raspberry-pi/postinstall/customize.scm"))
 
 (define menu-files
   '("framework/postinstall/customize.scm"
     "framework-dual/postinstall/customize.scm"
-    "cloudzy/postinstall/customize.scm"))
+    "cloudzy/postinstall/customize.scm"
+    "raspberry-pi/postinstall/customize.scm"))
 
 ;;; ---------------------------------------------------------------------------
 ;;; 1. INSTALL_ROOT resolution
@@ -179,6 +183,10 @@
 (check-equal "cloudzy keeps its keys"
              (menu-entry-keys (apply cloudzy-menu-entries stub-context))
              '("p" "1" "3" "5" "s" "d" "f" "r" "e" "v" "q"))
+;; Test 4: written out from the bash raspberry-pi menu.
+(check-equal "raspberry-pi keys = w 1 2 3 5 s d f r e v q"
+             (menu-entry-keys (apply raspberry-pi-menu-entries stub-context))
+             '("w" "1" "2" "3" "5" "s" "d" "f" "r" "e" "v" "q"))
 
 (for-each
  (match-lambda
@@ -192,7 +200,9 @@
  (list (list "framework-dual" (apply framework-dual-menu-entries stub-context)
              framework-dual-sections)
        (list "framework" (apply framework-menu-entries stub-context) framework-sections)
-       (list "cloudzy" (apply cloudzy-menu-entries stub-context) cloudzy-sections)))
+       (list "cloudzy" (apply cloudzy-menu-entries stub-context) cloudzy-sections)
+       (list "raspberry-pi" (apply raspberry-pi-menu-entries stub-context)
+             raspberry-pi-sections)))
 
 (check "building the entries performs no I/O (pure)"
        (string-null? (cdr (quietly (lambda ()
@@ -308,7 +318,8 @@
                     result 'quit)))))
  (list (list "framework-dual" framework-dual-menu-entries)
        (list "framework" framework-menu-entries)
-       (list "cloudzy" cloudzy-menu-entries)))
+       (list "cloudzy" cloudzy-menu-entries)
+       (list "raspberry-pi" raspberry-pi-menu-entries)))
 
 (match (quietly (lambda ()
                   ((recipe-action "/nonexistent-root" "/tmp/c.scm" "fonts"
@@ -430,31 +441,58 @@
    (check "framework hardware: a backup exists afterwards"
           (= 1 (length (directory-entries backups))))))
 
-;; Console font: postinstall/lib.sh stays in the repository (raspberry-pi
-;; uses it), so the bash add_console_font is run live on a second copy.
-(match (list (fresh-config) (fresh-config))
-  (((guile-config . guile-backups) (bash-config . bash-backups))
-   (let ((bash-status
-          (status:exit-val
-           (system* "bash" "-c"
-                    (string-append
-                     "set -euo pipefail\n"
-                     "CONFIG_FILE=\"$1\"; BACKUP_DIR=\"$2\"; INSTALL_ROOT=\"$3\"; export INSTALL_ROOT\n"
-                     "source \"$3/postinstall/lib.sh\"\n"
-                     "add_console_font <<< '' >/dev/null\n")
-                    "bash" bash-config bash-backups repository-root))))
-     (check-equal "console font: bash reference run succeeded" bash-status 0)
-     (let ((ok (car (quietly
-                     (lambda ()
-                       (parameterize ((current-menu-input (open-input-string "\n")))
-                         (add-console-font guile-config guile-backups repository-root)))))))
-       (check "console font: action reports success" ok)
-       (check "console font: the config changed" (string-contains (file-text guile-config)
-                                                                  "console-font-service-type"))
-       (check-equal "console font: same config as the bash version (live run)"
-                    (file-text guile-config) (file-text bash-config))
-       (check "console font: a backup exists afterwards"
-              (= 1 (length (directory-entries guile-backups))))))))
+;; Test 8.  Console font: captured 2026-12-07 by running the bash
+;; add_console_font (postinstall/lib.sh at eb19af1, empty input = default
+;; font solar24x32) on a copy of postinstall/tests/test-config.scm, before
+;; lib.sh was deleted.  sha256 f643d06ddf956388b206360f2bf4c76b01e9ba002c7adfc8b848008768b2bfaf
+(define bash-console-font-result
+  ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu)
+             (gnu services base))
+(gnu services base)
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\")) %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+   (append (list (service console-font-service-type
+                          (map (lambda (tty)
+                                 (cons tty \"solar24x32\"))
+                               '(\"tty1\" \"tty2\" \"tty3\" \"tty4\" \"tty5\" \"tty6\"))))
+           %base-services)))
+")
+
+(match (fresh-config)
+  ((guile-config . guile-backups)
+   (let ((ok (car (quietly
+                   (lambda ()
+                     (parameterize ((current-menu-input (open-input-string "\n")))
+                       (add-console-font guile-config guile-backups repository-root)))))))
+     (check "console font: action reports success" ok)
+     (check "console font: the config changed" (string-contains (file-text guile-config)
+                                                                "console-font-service-type"))
+     (check-equal "console font: same config as the bash version (literal)"
+                  (file-text guile-config) bash-console-font-result)
+     (check "console font: a backup exists afterwards"
+            (= 1 (length (directory-entries guile-backups)))))))
 
 (match (fresh-config)
   ((config . backups)
@@ -516,6 +554,10 @@
 
 (section "9. Manifest coverage (update-manifest.sh in a temp copy)")
 
+;; The temp copy runs update-manifest.sh, a developer-side bash script: this
+;; test file is not part of the installed layout, so it is outside test 12's
+;; scan.
+
 (define (bootstrap-customization-files platform)
   "Evaluate only the customization-files form of the bootstrap."
   (let ((form (call-with-input-file (repo "lib/bootstrap-postinstall.scm")
@@ -531,7 +573,8 @@
 
 (define layout-paths
   (delete-duplicates
-   (append-map bootstrap-customization-files '("cloudzy" "framework" "framework-dual"))))
+   (append-map bootstrap-customization-files
+               '("cloudzy" "framework" "framework-dual" "raspberry-pi"))))
 
 (let* ((copy-dir (make-temp-dir))
        (copied (zero? (system (format #f "tar -C ~s --exclude=./.git --exclude=./.claude -cf - . | tar -C ~s -xf -"
@@ -550,11 +593,546 @@
                                (string-split manifest #\newline))
                    '())))
   (check "temp copy made and update-manifest.sh succeeded" generated)
-  (check-equal "layout has 10 distinct paths over the three platforms"
-               (length layout-paths) 10)
+  (check-equal "layout has 11 distinct paths over the four platforms"
+               (length layout-paths) 11)
+  ;; Test 7: every raspberry-pi layout path is in the generated manifest.
+  (for-each (lambda (path)
+              (check (format #f "raspberry-pi layout path in manifest: ~a" path)
+                     (member path listed)))
+            (bootstrap-customization-files "raspberry-pi"))
   (for-each (lambda (path)
               (check (format #f "manifest lists ~a" path) (member path listed)))
             layout-paths))
+
+;;; ---------------------------------------------------------------------------
+;;; 10. raspberry-pi menu: config edits match the bash Pi menu
+;;; ---------------------------------------------------------------------------
+
+(section "10. raspberry-pi menu (frozen bash results)")
+
+;; Test 3.  Captured 2026-12-07 by running the bash raspberry-pi
+;; add_desktop (raspberry-pi/postinstall/customize at eb19af1, functions
+;; only, choice on stdin) on copies of postinstall/tests/test-config.scm,
+;; before that file was deleted.  Choice 0 left the copy byte-identical.
+;; sha256: 1 ef3527082009c35d4f313373ef57768151e50647553d28a220e77d4ec560ae9b
+;;         2 b4301ee84de7c736273da9e94985ff54d6520a563e835c78e3ca1204722d64b8
+;;         3 31223318758e707fff5e01cd9ca852485b837d7e786ff0f8e386d5e50195c2a1
+;;         4 ca53e6ca40996f43ba0560585523e4c4a4d29077619f222cebf472abac4d7620
+(define bash-pi-desktop-results
+  (list (cons "1" ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu))
+             (gnu services desktop)
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\"))
+                       %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+  (append
+   (list (service gnome-desktop-service-type))
+   %desktop-services)))
+")
+        (cons "2" ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu))
+             (gnu services desktop)
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\"))
+                       %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+  (append
+   (list (service xfce-desktop-service-type))
+   %desktop-services)))
+")
+        (cons "3" ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu))
+             (gnu services desktop)
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\"))
+                       %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+  (append
+   (list (service mate-desktop-service-type))
+   %desktop-services)))
+")
+        (cons "4" ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu))
+             (gnu services desktop)
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\"))
+                       %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+  (append
+   (list (service lxqt-desktop-service-type))
+   %desktop-services)))
+")))
+
+;; The same bash add_desktop, choice 2, on bash-networkmanager-result (a
+;; config that already has (append (list ...))): the "add to list" branch.
+;; sha256 bdeb466d9c1b48d106bc62fcc159a9533ed37e793ef1639795323d528941903a
+(define bash-pi-desktop-on-append-result
+  ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu)
+             (gnu services desktop)
+             (gnu services networking))
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\")) %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+   (append (list (service xfce-desktop-service-type)
+         (service wpa-supplicant-service-type)
+                 (service network-manager-service-type)) %desktop-services)))
+")
+
+;; Captured the same way from the bash Pi add_ssh and add_packages.
+;; sha256 ssh 1ad314f1e832d9b54884302a811ccde2620f3e70e796351641c17182808017e3
+;;        packages f4345480f9e1179cec4b8d9a0d7f30ad48858e38010fd6c9d0e98a59a654a674
+(define bash-pi-ssh-result
+  ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu))
+             (gnu services ssh)
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\"))
+                       %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages %base-packages)
+
+  (services
+  (append
+   (list (service openssh-service-type))
+   %base-services)))
+")
+(define bash-pi-packages-result
+  ";; Test config.scm file for testing guile-config-helper
+(use-modules (gnu))
+
+(operating-system
+  (host-name \"test-system\")
+  (timezone \"America/New_York\")
+
+  (bootloader (bootloader-configuration
+                (bootloader grub-efi-bootloader)
+                (targets '(\"/boot/efi\"))))
+
+  (file-systems (cons* (file-system
+                         (device (file-system-label \"guix-root\"))
+                         (mount-point \"/\")
+                         (type \"ext4\"))
+                       %base-file-systems))
+
+  (users (cons (user-account
+                 (name \"test\")
+                 (group \"users\")
+                 (supplementary-groups '(\"wheel\" \"netdev\")))
+               %base-user-accounts))
+
+  (packages
+  (append (list (specification->package \"emacs\")
+                (specification->package \"git\")
+                (specification->package \"vim\")
+                (specification->package \"htop\")
+                (specification->package \"curl\")
+                (specification->package \"wget\"))
+          %base-packages))
+
+  (services %base-services))
+")
+
+(define (pi-desktop-run choice)
+  "Run pi-add-desktop with CHOICE on a fresh fixture copy:
+   (value config-text backup-count output)."
+  (match (fresh-config)
+    ((config . backups)
+     (match (quietly (lambda ()
+                       (parameterize ((current-menu-input
+                                       (open-input-string (string-append choice "\n"))))
+                         (pi-add-desktop config backups))))
+       ((value . output)
+        (list value (file-text config) (length (directory-entries backups)) output))))))
+
+(define fixture-text (file-text (repo "postinstall/tests/test-config.scm")))
+
+(for-each
+ (match-lambda
+   ((choice . expected)
+    (match (pi-desktop-run choice)
+      ((value text backups output)
+       (check-equal (format #f "Pi desktop ~a: same config as the bash Pi add_desktop (literal)" choice)
+                    text expected)
+       (check (format #f "Pi desktop ~a: reports success, one backup" choice)
+              (and value (= backups 1)))))))
+ bash-pi-desktop-results)
+
+(match (pi-desktop-run "0")
+  ((value text backups output)
+   (check-equal "Pi desktop 0: config unchanged" text fixture-text)
+   (check "Pi desktop 0: Cancelled, no backup taken"
+          (and (not value) (= backups 0) (string-contains output "Cancelled")))))
+
+(match (pi-desktop-run "9")
+  ((value text backups output)
+   (check "Pi desktop invalid choice: [ERROR], config unchanged, no backup"
+          (and (not value) (string=? text fixture-text) (= backups 0)
+               (string-contains output "Invalid choice")))))
+
+(let* ((dir (make-temp-dir))
+       (config (string-append dir "/config.scm")))
+  (write-file config bash-networkmanager-result)
+  (quietly (lambda ()
+             (parameterize ((current-menu-input (open-input-string "2\n")))
+               (pi-add-desktop config (string-append dir "/backups")))))
+  (check-equal "Pi desktop on an (append (list ...)) config: same as bash (literal)"
+               (file-text config) bash-pi-desktop-on-append-result))
+
+;; Why the Pi keeps its own desktop edit: the shared add-desktop writes
+;; different text for the same choice (it edits through the helper).
+(match (fresh-config)
+  ((config . backups)
+   (quietly (lambda ()
+              (parameterize ((current-menu-input (open-input-string "1\n")))
+                (add-desktop config backups repository-root))))
+   (check "shared add-desktop is NOT byte-identical to the Pi bash (so the Pi ports its own)"
+          (not (string=? (file-text config) (cdr (assoc "1" bash-pi-desktop-results)))))))
+
+(match (fresh-config)
+  ((config . backups)
+   (quietly (lambda () (pi-add-ssh config backups)))
+   (check-equal "Pi SSH: same config as the bash Pi add_ssh (literal)"
+                (file-text config) bash-pi-ssh-result)
+   (let ((before (file-text config)))
+     (quietly (lambda () (pi-add-ssh config backups)))
+     (check-equal "Pi SSH: second run changes nothing" (file-text config) before))))
+
+(match (fresh-config)
+  ((config . backups)
+   (quietly (lambda () (pi-add-packages config backups)))
+   (check-equal "Pi packages: same config as the bash Pi add_packages (literal)"
+                (file-text config) bash-pi-packages-result)))
+
+;; Test 4: `w' prints the warning and changes nothing.
+(match (fresh-config)
+  ((config . backups)
+   (match (quietly
+           (lambda ()
+             (run-menu (raspberry-pi-menu-entries #:config-file config
+                                                  #:backup-dir backups
+                                                  #:install-root repository-root)
+                       #:port (open-input-string "w\nq\n")
+                       #:pause (lambda (port) #t)
+                       #:invalid-delay 0)))
+     ((result . output)
+      (check "Pi w: prints the WiFi warning"
+             (string-contains output "WiFi firmware requires nonguix channel. See option 5 first.")
+             output)
+      (check-equal "Pi w: config unchanged" (file-text config) fixture-text)
+      (check "Pi w: no backup taken" (not (file-exists? backups)))
+      (check-equal "Pi w then q: returns 'quit" result 'quit)))))
+
+;;; ---------------------------------------------------------------------------
+;;; 11. Channels (channels-scm-text, add-nonguix-info)
+;;; ---------------------------------------------------------------------------
+
+(section "11. Channels")
+
+;; Test 1.  Written out here, not taken from lib.scm.
+(define want-guix-introduction
+  '("9edb3f66fd807b096b48283debdcddccfea34bad"
+    "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA"))
+(define want-nonguix-introduction
+  '("897c1a470da759236cc11798f4e0a5f7d4d59fbc"
+    "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5"))
+
+(define (read-all-data text)
+  "Every datum TEXT holds, in order."
+  (let ((port (open-input-string text)))
+    (let loop ((data '()))
+      (let ((datum (read port)))
+        (if (eof-object? datum) (reverse data) (loop (cons datum data)))))))
+
+(define (channel-field channel field)
+  "The value of (FIELD value) in a (channel ...) form, or #f."
+  (let ((entry (assq field (cdr channel))))
+    (and entry (cadr entry))))
+
+(define (channel-introduction channel)
+  "(commit fingerprint) of a channel's introduction, or #f."
+  (match (channel-field channel 'introduction)
+    (('make-channel-introduction commit ('openpgp-fingerprint fingerprint))
+     (list commit fingerprint))
+    (_ #f)))
+
+(define (channels-by-name text)
+  "((name . channel-form) ...) of a (list (channel ...) ...) TEXT."
+  (match (read-all-data text)
+    ((('list . channels))
+     (map (lambda (channel) (cons (cadr (channel-field channel 'name)) channel))
+          channels))
+    (_ #f)))
+
+(define (without-env thunk)
+  "THUNK with GUIX_GIT_URL and NONGUIX_GIT_URL unset."
+  (let ((saved (map (lambda (n) (cons n (getenv n))) '("GUIX_GIT_URL" "NONGUIX_GIT_URL"))))
+    (for-each (lambda (n) (unsetenv (car n))) saved)
+    (let ((value (thunk)))
+      (for-each (lambda (n) (if (cdr n) (setenv (car n) (cdr n)) (unsetenv (car n)))) saved)
+      value)))
+
+(define default-channels-text
+  (without-env (lambda ()
+                 (let ((urls (channel-urls-from-environment)))
+                   (channels-scm-text (car urls) (cdr urls))))))
+
+(check-equal "channels text reads as exactly one datum"
+             (length (read-all-data default-channels-text)) 1)
+(let ((channels (channels-by-name default-channels-text)))
+  (check-equal "channels text names guix and nonguix"
+               (and channels (map car channels)) '(guix nonguix))
+  (when channels
+    (check-equal "guix channel: default URL"
+                 (channel-field (assq-ref channels 'guix) 'url)
+                 "https://git.savannah.gnu.org/git/guix.git")
+    (check-equal "nonguix channel: default URL"
+                 (channel-field (assq-ref channels 'nonguix) 'url)
+                 "https://gitlab.com/nonguix/nonguix")
+    (check-equal "guix channel: official introduction commit and fingerprint"
+                 (channel-introduction (assq-ref channels 'guix)) want-guix-introduction)
+    (check-equal "nonguix channel: introduction commit and fingerprint"
+                 (channel-introduction (assq-ref channels 'nonguix)) want-nonguix-introduction)))
+
+(let ((mirrored
+       (without-env
+        (lambda ()
+          (setenv "GUIX_GIT_URL" "https://mirror.example/guix.git")
+          (setenv "NONGUIX_GIT_URL" "https://mirror.example/nonguix")
+          (let ((urls (channel-urls-from-environment)))
+            (channels-scm-text (car urls) (cdr urls)))))))
+  (check-equal "GUIX_GIT_URL/NONGUIX_GIT_URL set: only the URLs change"
+               (regexp-substitute/global
+                #f "https://mirror.example/nonguix"
+                (regexp-substitute/global #f "https://mirror.example/guix.git" mirrored
+                                          'pre "https://git.savannah.gnu.org/git/guix.git" 'post)
+                'pre "https://gitlab.com/nonguix/nonguix" 'post)
+               default-channels-text)
+  (check "mirror URLs appear in the text"
+         (and (string-contains mirrored "\"https://mirror.example/guix.git\"")
+              (string-contains mirrored "\"https://mirror.example/nonguix\""))))
+
+(check-equal "empty GUIX_GIT_URL counts as unset (bash ${VAR:-default})"
+             (without-env (lambda ()
+                            (setenv "GUIX_GIT_URL" "")
+                            (car (channel-urls-from-environment))))
+             "https://git.savannah.gnu.org/git/guix.git")
+
+(define (nonguix-info-run answer default)
+  "Run add-nonguix-info with HOME in a temp dir; return the channels file
+   text or #f when none was written."
+  (let ((home (make-temp-dir))
+        (saved-home (getenv "HOME")))
+    (setenv "HOME" home)
+    (without-env
+     (lambda ()
+       (quietly (lambda ()
+                  (parameterize ((current-menu-input (open-input-string answer)))
+                    (add-nonguix-info "/nonexistent-root" #:generate-default default))))))
+    (setenv "HOME" saved-home)
+    (let ((file (string-append home "/.config/guix/channels.scm")))
+      (and (file-exists? file) (file-text file)))))
+
+(check-equal "add-nonguix-info y: writes channels-scm-text, no bash needed"
+             (nonguix-info-run "y\n" "Y") default-channels-text)
+(check-equal "add-nonguix-info Enter with default Y (shared menus): writes the file"
+             (nonguix-info-run "\n" "Y") default-channels-text)
+(check-equal "add-nonguix-info Enter with default N (raspberry-pi): writes nothing"
+             (nonguix-info-run "\n" "N") #f)
+
+;;; ---------------------------------------------------------------------------
+;;; 12. No bash left
+;;; ---------------------------------------------------------------------------
+
+(section "12. No bash left")
+
+;; Test 5.  The .scm files this change touches that ship in the layout or
+;; the bootstrap.  (This test file is excluded: test 9 runs
+;; update-manifest.sh, a developer-side bash script.)
+(define shipped-scheme-files
+  '("postinstall/lib.scm"
+    "raspberry-pi/postinstall/customize.scm"
+    "lib/bootstrap-postinstall.scm"))
+
+(define bash-call-patterns
+  ;; (label . regexp), matched against code lines (';' comment lines dropped)
+  (list (cons "a \"bash -c\" / \"sh -c\" command string"
+              (make-regexp "\"(ba)?sh -c "))
+        (cons "a \"bash\" / \"sh\" program argument"
+              (make-regexp "\"(ba)?sh\""))
+        (cons "system / open-pipe with a .sh path"
+              (make-regexp "\\((system\\*?|open-pipe\\*?|open-input-pipe)[^)]*\\.sh([^a-zA-Z0-9_]|$)"))
+        (cons "a deleted bash file"
+              (make-regexp "(lib/postinstall|postinstall/lib|recipes/add-[a-z-]+)\\.sh"))))
+
+(define (code-lines text)
+  "Lines of TEXT that are not ';' comments."
+  (remove (lambda (line) (string-prefix? ";" (string-trim line)))
+          (string-split text #\newline)))
+
+(define (bash-call-hits text)
+  "(label line) for every pattern hit in TEXT's code lines."
+  (append-map (lambda (line)
+                (filter-map (match-lambda
+                              ((label . rx) (and (regexp-exec rx line) (list label line))))
+                            bash-call-patterns))
+              (code-lines text)))
+
+;; The detectors detect (each sample is the kind of line this stage removed).
+(for-each
+ (match-lambda
+   ((label sample)
+    (check (format #f "detector self-test: ~a" label)
+           (not (null? (bash-call-hits sample))))))
+ (list (list "bash -c string"
+             "(let* ((cmd (format #f \"bash -c 'source ~s && generate_channels_scm' > ~s\" a b)))")
+       (list "system* bash" "(system* \"bash\" \"-c\" script)")
+       (list "system with .sh" "(system \"./recipes/add-fonts.sh\")")
+       (list "deleted path" "(string-append root \"/lib/postinstall.sh\")")))
+(check "detector ignores ';' comments and the GNOME Exec=sh -c text"
+       (null? (bash-call-hits
+               (string-append ";; (system* \"bash\" x)\n"
+                              "   \"Exec=sh -c 'gsettings set ...'\\n\"\n"))))
+
+(for-each
+ (lambda (path)
+   (let ((hits (bash-call-hits (file-text (repo path)))))
+     (check (format #f "~a: no bash, sh -c or .sh call" path)
+            (null? hits)
+            (format #f "~s" hits))))
+ shipped-scheme-files)
+
+;; The bash files are gone from the repository.  `:(glob)' keeps `*' inside
+;; one directory, so postinstall/tests/run-guile-tests.sh (a developer test
+;; runner, not part of the layout) is not matched.
+(let ((saved-cwd (getcwd)))
+  (chdir repository-root)
+  (let ((result (command-output "git" "ls-files"
+                                ":(glob)postinstall/*.sh"
+                                ":(glob)postinstall/recipes/*.sh"
+                                "lib/postinstall.sh"
+                                "raspberry-pi/postinstall/customize")))
+    (chdir saved-cwd)
+    (check-equal "git ls-files lists none of the deleted bash files"
+                 result (cons "" 0))))
 
 ;;; ---------------------------------------------------------------------------
 

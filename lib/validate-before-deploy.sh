@@ -256,14 +256,10 @@ check_shebangs() {
         lib/fix-iso-artifacts.sh \
         lib/enforce-guix-filesystem-invariants.sh \
         lib/channel-utils.sh \
-        lib/postinstall.sh \
-        postinstall/lib.sh \
         postinstall/lib.scm \
-        postinstall/recipes/*.sh \
         postinstall/recipes/add/*.scm \
         postinstall/recipes/add/*/*.scm \
         */install/*.sh \
-        */postinstall/customize \
         */postinstall/customize.scm \
         */postinstall/templates/*.sh
     do

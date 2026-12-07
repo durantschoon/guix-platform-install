@@ -16,9 +16,9 @@ this tree, and the menus assume nothing beyond it.
   lib/guile-config-helper.scm
 ```
 
-`<platform>` is `cloudzy`, `framework` or `framework-dual`. Every path except
-`customize` is the file's path in this repository, so a checkout of the
-repository is also a valid install root.
+`<platform>` is `cloudzy`, `framework`, `framework-dual` or `raspberry-pi`.
+Every path except `customize` is the file's path in this repository, so a
+checkout of the repository is also a valid install root.
 
 Both delivery paths create `customize` as a symlink to
 `<platform>/postinstall/customize.scm`. No `.sh` file is part of the layout.
@@ -49,12 +49,6 @@ identical across the menus.
 | `lib.CustomizationFiles` in `lib/common.go` | what the installer downloads, per platform |
 | `customization-files` in `lib/bootstrap-postinstall.scm` | what the bootstrap downloads and checksum-verifies |
 | `TestCustomizationFiles`, `TestCustomizationFilesMatchBootstrap` in `lib/common_test.go` | this layout, and that the two lists agree |
-| test 9 in `postinstall/tests/test-customize.scm` | every layout path is in a manifest `update-manifest.sh` generates |
+| test 9 in `postinstall/tests/test-customize.scm` | every layout path (all four platforms) is in a manifest `update-manifest.sh` generates |
 
 Change all of them together.
-
-## Not covered
-
-raspberry-pi is not on this layout yet. It still receives its bash
-`customize` and the `postinstall/recipes/add-*.sh` recipes, and its menu
-sources `lib/postinstall.sh`.

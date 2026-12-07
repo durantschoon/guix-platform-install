@@ -805,9 +805,86 @@
 ;;; Nonguix channel management
 ;;; ============================================================================
 
-(define* (add-nonguix-info #:optional (install-root #f))
-  "Display nonguix channel information and optionally generate channels.scm.
-   install-root: root directory of installation (optional)"
+;; Channel introductions: the first signed commit and the key that signed it.
+;; `guix pull' authenticates a channel only when it carries one.  Must equal
+;; what lib/common.go writes (guixChannelIntroduction* and
+;; NonguixChannelsContent); lib/common_test.go
+;; (TestChannelIntroductionsMatchGuile) compares the two.
+(define %guix-introduction-commit "9edb3f66fd807b096b48283debdcddccfea34bad")
+(define %guix-introduction-fingerprint
+  "BBB0 2DDF 2CEA F6A8 0D1D  E643 A2A0 6DF2 A33A 54FA")
+(define %nonguix-introduction-commit "897c1a470da759236cc11798f4e0a5f7d4d59fbc")
+(define %nonguix-introduction-fingerprint
+  "2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5")
+
+(define %default-guix-git-url "https://git.savannah.gnu.org/git/guix.git")
+(define %default-nonguix-git-url "https://gitlab.com/nonguix/nonguix")
+
+(define (non-empty-env name)
+  "The value of environment variable NAME, or #f when unset or empty
+   (bash's ${NAME:-default} treats both the same way)."
+  (let ((value (getenv name)))
+    (and value (not (string-null? value)) value)))
+
+(define (channel-urls-from-environment)
+  "(guix-url . nonguix-url): GUIX_GIT_URL and NONGUIX_GIT_URL, or the
+   defaults.  GUIX_REGION is not consulted (see lib_purpose.txt)."
+  (cons (or (non-empty-env "GUIX_GIT_URL") %default-guix-git-url)
+        (or (non-empty-env "NONGUIX_GIT_URL") %default-nonguix-git-url)))
+
+(define (channels-scm-text guix-url nonguix-url)
+  "The text of a channels.scm with the guix and nonguix channels at GUIX-URL
+   and NONGUIX-URL, each with its introduction.  Pure: no I/O."
+  (format #f ";; Guix channels configuration
+;; Generated with regional mirror optimization
+
+(list (channel
+        (name 'guix)
+        (url ~s)
+        (branch \"master\")
+        (introduction
+         (make-channel-introduction
+          ~s
+          (openpgp-fingerprint
+           ~s))))
+      (channel
+        (name 'nonguix)
+        (url ~s)
+        (branch \"master\")
+        (introduction
+         (make-channel-introduction
+          ~s
+          (openpgp-fingerprint
+           ~s)))))
+"
+          guix-url %guix-introduction-commit %guix-introduction-fingerprint
+          nonguix-url %nonguix-introduction-commit %nonguix-introduction-fingerprint))
+
+(define (display-manual-nonguix-instructions)
+  "The channels.scm text to write by hand, printed when the user declines
+   generation."
+  (info "To add nonguix channel manually, create ~/.config/guix/channels.scm:")
+  (newline)
+  (display "(cons* (channel\n")
+  (display "        (name 'nonguix)\n")
+  (display "        (url \"https://gitlab.com/nonguix/nonguix\")\n")
+  (display "        (branch \"master\")\n")
+  (display "        (introduction\n")
+  (display "         (make-channel-introduction\n")
+  (format #t "          ~s\n" %nonguix-introduction-commit)
+  (display "          (openpgp-fingerprint\n")
+  (format #t "           ~s))))\n" %nonguix-introduction-fingerprint)
+  (display "       %default-channels)\n")
+  (newline)
+  (info "Then run: guix pull && sudo guix system reconfigure /etc/config.scm"))
+
+(define* (add-nonguix-info #:optional (install-root #f)
+                           #:key (generate-default "Y"))
+  "Display nonguix channel information and optionally generate channels.scm
+   from channels-scm-text.  No bash is run.
+   install-root: kept for the callers' signature; nothing is read from it.
+   generate-default: the answer Enter gives to the generate question -- \"Y\"
+   for the shared menus, \"N\" for raspberry-pi, whose bash asked [y/N]."
   (msg "Nonguix Channel (for proprietary software/firmware)")
   (newline)
   (info "Nonguix provides:")
@@ -815,64 +892,28 @@
   (info "  - Non-free software (Steam, Discord, etc.)")
   (newline)
 
-  (let* ((root (or install-root
-                   (getenv "INSTALL_ROOT")
-                   (getcwd)))
-         (postinstall-lib (string-append root "/lib/postinstall.sh"))
-         (channels-file (string-append (getenv "HOME") "/.config/guix/channels.scm"))
+  (let* ((channels-file (string-append (getenv "HOME") "/.config/guix/channels.scm"))
          (channels-dir (dirname channels-file)))
 
     ;; Create config directory if needed (mkdir -p, as lib.sh did)
     (mkdir-p channels-dir)
 
-    (if (ask-yes "Generate channels.scm with regional mirror optimization?" "Y")
-        (begin
-          ;; If postinstall.sh exists, use it via bash
-          ;; (It has generate_channels_scm function)
-          (if (file-exists? postinstall-lib)
-              (let* ((cmd (format #f "bash -c 'source ~s && generate_channels_scm' > ~s"
-                                  postinstall-lib channels-file))
-                     (status (system cmd)))
-                (if (zero? status)
-                    (begin
-                      (success (format #f "Created ~a with optimized mirrors" channels-file))
-                      (newline)
-                      (display (call-with-input-file channels-file read-string))
-                      (newline)
-                      (info "Then run: guix pull && sudo guix system reconfigure /etc/config.scm"))
-                    (err "Failed to generate channels.scm")))
-              ;; Fallback: provide manual instructions
-              (begin
-                (info "To add nonguix channel manually, create ~/.config/guix/channels.scm:")
-                (newline)
-                (display "(cons* (channel\n")
-                (display "        (name 'nonguix)\n")
-                (display "        (url \"https://gitlab.com/nonguix/nonguix\")\n")
-                (display "        (branch \"master\")\n")
-                (display "        (introduction\n")
-                (display "         (make-channel-introduction\n")
-                (display "          \"897c1a470da759236cc11798f4e0a5f7d4d59fbc\"\n")
-                (display "          (openpgp-fingerprint\n")
-                (display "           \"2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5\"))))\n")
-                (display "       %default-channels)\n")
-                (newline)
-                (info "Then run: guix pull && sudo guix system reconfigure /etc/config.scm"))))
+    (if (ask-yes "Generate channels.scm with regional mirror optimization?"
+                 generate-default)
+        (let* ((urls (channel-urls-from-environment))
+               (text (channels-scm-text (car urls) (cdr urls))))
+          (call-with-output-file channels-file
+            (lambda (port) (display text port)))
+          (success (format #f "Created ~a with optimized mirrors" channels-file))
+          (newline)
+          (display text)
+          (newline)
+          (info "Then run: guix pull && sudo guix system reconfigure /etc/config.scm")
+          #t)
         ;; User declined generation
         (begin
-          (info "To add nonguix channel manually, create ~/.config/guix/channels.scm:")
-          (newline)
-          (display "(cons* (channel\n")
-          (display "        (name 'nonguix)\n")
-          (display "        (url \"https://gitlab.com/nonguix/nonguix\")\n")
-          (display "        (branch \"master\")\n")
-          (display "        (introduction\n")
-          (display "         (make-channel-introduction\n")
-          (display "          \"897c1a470da759236cc11798f4e0a5f7d4d59fbc\"\n")
-          (display "          (openpgp-fingerprint\n")
-          (display "           \"2A39 3FFF 68F4 EF7A 3D29  12AF 6F51 20A0 22FB B2D5\"))))\n")
-          (display "       %default-channels)\n")
-          (newline)
-          (info "Then run: guix pull && sudo guix system reconfigure /etc/config.scm")))))
+          (display-manual-nonguix-instructions)
+          #t))))
 
 ;;; ============================================================================
 ;;; System reconfiguration

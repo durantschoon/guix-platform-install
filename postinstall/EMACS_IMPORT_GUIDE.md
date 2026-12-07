@@ -46,7 +46,7 @@ Use our recipes to install the framework, then overlay your config:
 ```bash
 # 1. Run the appropriate recipe to install base Emacs
 cd ~/guix-customize
-./recipes/add-doom-emacs.sh    # or add-spacemacs.sh or add-vanilla-emacs.sh
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/doom/emacs.scm   # or add/spacemacs.scm or add/vanilla/emacs.scm
 
 # 2. Apply the system configuration
 sudo guix system reconfigure /etc/config.scm
@@ -84,7 +84,7 @@ git clone https://github.com/YOUR_USERNAME/dotfiles ~/dotfiles
 ln -s ~/dotfiles/.spacemacs ~/.spacemacs
 
 # Ensure Emacs is in config.scm
-grep -q "emacs" /etc/config.scm || echo "Run: ./recipes/add-spacemacs.sh to add Emacs"
+grep -q "emacs" /etc/config.scm || echo "Run: ~/guix-customize/customize (option s) to add Emacs"
 
 # Apply and launch
 sudo guix system reconfigure /etc/config.scm
@@ -95,7 +95,7 @@ emacs  # First launch will install packages
 
 ```bash
 cd ~/guix-customize
-./recipes/add-spacemacs.sh
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/spacemacs.scm
 sudo guix system reconfigure /etc/config.scm
 
 # Edit .spacemacs with your layers and preferences
@@ -121,7 +121,7 @@ curl -o ~/.config/doom/config.el https://raw.githubusercontent.com/YOUR_USERNAME
 curl -o ~/.config/doom/packages.el https://raw.githubusercontent.com/YOUR_USERNAME/YOUR_DOTFILES/main/doom/packages.el
 
 # Ensure Emacs and dependencies are in config.scm
-grep -q "emacs" /etc/config.scm || echo "Run: ./recipes/add-doom-emacs.sh to add Emacs"
+grep -q "emacs" /etc/config.scm || echo "Run: CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s ~/guix-customize/postinstall/recipes/add/doom/emacs.scm to add Emacs"
 
 # Apply configuration
 sudo guix system reconfigure /etc/config.scm
@@ -134,7 +134,7 @@ sudo guix system reconfigure /etc/config.scm
 
 ```bash
 cd ~/guix-customize
-./recipes/add-doom-emacs.sh
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/doom/emacs.scm
 sudo guix system reconfigure /etc/config.scm
 
 # Backup generated config
@@ -161,7 +161,7 @@ git clone https://github.com/YOUR_USERNAME/YOUR_EMACS_CONFIG ~/.emacs.d
 curl -o ~/.emacs https://raw.githubusercontent.com/YOUR_USERNAME/YOUR_DOTFILES/main/.emacs
 
 # Ensure Emacs is in config.scm
-grep -q "emacs" /etc/config.scm || echo "Run: ./recipes/add-vanilla-emacs.sh to add Emacs"
+grep -q "emacs" /etc/config.scm || echo "Run: CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s ~/guix-customize/postinstall/recipes/add/vanilla/emacs.scm to add Emacs"
 
 # Apply and launch
 sudo guix system reconfigure /etc/config.scm
@@ -172,7 +172,7 @@ emacs
 
 ```bash
 cd ~/guix-customize
-./recipes/add-vanilla-emacs.sh
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/vanilla/emacs.scm
 sudo guix system reconfigure /etc/config.scm
 
 # Edit the generated init.el with your customizations
@@ -218,7 +218,7 @@ tar xzf doom-config.tar.gz -C ~/.config/
 
 # Ensure Emacs is installed in config.scm
 cd ~/guix-customize
-./recipes/add-doom-emacs.sh  # Choose appropriate recipe
+CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/doom/emacs.scm  # Choose appropriate recipe
 sudo guix system reconfigure /etc/config.scm
 ```
 
@@ -305,7 +305,7 @@ The recommended approach for importing existing configs:
 2. **First boot**, run the appropriate recipe to ensure Emacs + dependencies are in config.scm:
    ```bash
    cd ~/guix-customize
-   ./recipes/add-doom-emacs.sh  # or your preferred variant
+   CONFIG_FILE=/etc/config.scm guile --no-auto-compile -s postinstall/recipes/add/doom/emacs.scm  # or your preferred variant
    ```
 3. **Apply system config** to install Emacs:
    ```bash
