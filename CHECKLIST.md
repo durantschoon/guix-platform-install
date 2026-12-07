@@ -262,8 +262,15 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
     installer, so the published image *is* the install. Suggested host: M1 or
     later, 16 GB+ RAM (6-8 GB to the VM), 4+ cores, ~60 GB disk.
     Unknowns, in order:
-    - [ ] M1. EWM builds for aarch64 (Rust + Smithay; only ever built on
-      x86_64). First check: cross `cargo check` against Guix's aarch64
+    - [x] M1. EWM builds for aarch64 (Rust + Smithay; only ever built on
+      x86_64). **Built 2026-12-07** on minius (Apple M4) in OrbStack machine
+      `guix-arm-builder` (Ubuntu arm64 + Guix 1.5.0 installer, then
+      `guix pull` to `df2d121`, 12m43s). Same `guix shell --pure ...
+      cargo build --features=screencast` line as on x86, against EWM
+      `d3cb007`: exit 0, 211 crates, cargo 2m27s, 598s total including
+      substitute downloads. Everything came from substitutes; Guix built
+      nothing locally. Artifact `libewm_core.so` is an aarch64 ELF
+      (e_machine 0xb7). Builds only: running it is M2. First check: cross `cargo check` against Guix's aarch64
       substitutes on an x86 host.
       *2026-12-07, partial:* at guix `df2d121` every C dependency of the
       known-good build line (libinput, libseat, eudev, libxkbcommon, mesa,
