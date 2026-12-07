@@ -56,3 +56,9 @@ An **SSH public key is safe to show** — it is public by construction. Your
   the page is styled for both
 
 Once both files are here, say so and the markup goes into `web/index.html`.
+
+## The full set, per OS
+
+These two are the minimum. The complete capture plan for the newcomer
+walkthrough (shared console screens plus a small macOS / Windows / Linux
+companion set) is [PER_OS_CAPTURE.md](PER_OS_CAPTURE.md).

@@ -222,6 +222,63 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
 4 OCPU / 24 GiB), which needs an aarch64 Guix image that does not exist yet.
 
 - [ ] G2.0 aarch64 Oracle image (build host, `--shape-config`, capacity)
+  - **Why it matters beyond Goal 2 (2026-12-07):** A1.Flex is the far better
+    newcomer machine. On 1 GiB, `guix pull` and reconfigures crawl on swap.
+    An ARM image also turns "out of E2 capacity? try A1" into real advice:
+    today the x86 image does not boot on ARM, so that tip is wrong (see
+    `docs/ORACLE_NEWCOMER_WALKTHROUGH.md`). Not needed for the x86
+    walkthrough to ship.
+  - **Not a flag on the x86 image:** A1 boots UEFI (OCI launch mode
+    *Native*), so this is a `qcow2-gpt` image with `grub-efi-bootloader`, a
+    variant of `oracle/image/oracle-image.scm`. Re-verify the metadata SSH key
+    service and the swap file live on A1, then publish a second release with
+    its own sha256. A1 capacity is also often scarce: a second option, not a
+    guaranteed one.
+  - **Fewer aarch64 substitutes on ci.guix.gnu.org, and where GIPS helps:**
+    GIPS spreads *built* outputs. It does not create them. The first ARM
+    machine to need a package missing upstream still compiles it once, and
+    peers fetch it from there after that, so the cost shrinks as ARM installs
+    grow. Three limits:
+    1. **Same revision only.** A different Guix revision gives the package a
+       different store path, so peers on different `guix pull` dates mostly
+       miss each other. Sharing is a channel-pinning decision as much as a
+       GIPS one.
+    2. **Trust.** Each machine must accept the peers' narinfo signatures (GIPS
+       web of trust). That is per-machine setup, and a bigger question once
+       strangers' machines are peers.
+    3. **Not the image build.** GIPS runs on a booted system, so it does not
+       help produce the aarch64 image itself.
+    The GIPS speedup is also unmeasured (G1). Combined design to consider:
+    publish the ARM image with a pinned `channels.scm` and the GIPS service
+    preconfigured, so ARM peers share a revision by default. This ties G2.0 to
+    roadmap Step 7 (dual-image strategy, below).
+  - **Second target, the Mac desktop (2026-12-07):** the same aarch64 UEFI
+    `qcow2` booted in **UTM** (QEMU front end, Hypervisor.framework) on an
+    Apple Silicon Mac gives a friend a full Guix desktop running
+    [EWM](https://codeberg.org/ezemtsov/ewm) on the VM's virtual GPU. That is
+    EWM's normal DRM/KMS path, as on a physical TTY, so no headless or remote
+    Wayland is needed. Oracle becomes the optional always-on peer (same image,
+    same channel pin, GIPS between them). There is no official aarch64 Guix
+    installer, so the published image *is* the install. Suggested host: M1 or
+    later, 16 GB+ RAM (6-8 GB to the VM), 4+ cores, ~60 GB disk.
+    Unknowns, in order:
+    - [ ] M1. EWM builds for aarch64 (Rust + Smithay; only ever built on
+      x86_64). First check: cross `cargo check` against Guix's aarch64
+      substitutes on an x86 host.
+      *2026-12-07, partial:* at guix `df2d121` every C dependency of the
+      known-good build line (libinput, libseat, eudev, libxkbcommon, mesa,
+      wayland, glib, libdisplay-info, pipewire) has aarch64-linux
+      substitutes. Nothing to compile. Guix's Rust cross sysroot for
+      aarch64 does not (cross gcc + glibc + std would build from source), too
+      heavy for an x86 container under Rosetta. EWM itself (`d3cb007`, 276
+      crates) has not been compiled for aarch64 yet. The decisive test is a
+      native build on Apple Silicon.
+    - [ ] M2. EWM runs on UTM's virtio-gpu with Mesa software rendering (or
+      UTM's GL-accelerated display).
+    - [ ] M3. The Mac's Command key reaches the guest as Super (`s-*` bindings)
+      with UTM capturing input.
+    - [ ] M4. The aarch64 image boots under UTM's UEFI firmware unchanged, i.e.
+      one image serves both A1.Flex and UTM.
 - [ ] G2.1 Check whether `ollama` is packaged in the pinned Guix at all, and
   whether it (or `llama-cpp`) has aarch64 substitutes
 - [ ] G2.2 Model runtime + one small model serving a prompt on A1.Flex
@@ -825,7 +882,7 @@ everyone**.
 | Step | Effort | Blocked by |
 |---|---|---|
 | 2. Publish one generic image (release + checksum, import from URL) | Small | ✅ **DONE** 2026-08-11 |
-| 3. Console-only path (no CLI, no Guix — docs + screenshots) | Small | Unblocked; not the active remote-compute release path |
+| 3. Console-only path (no CLI, no Guix — docs + screenshots) | Small | Walkthrough written 2026-12-06 ([docs/ORACLE_NEWCOMER_WALKTHROUGH.md](docs/ORACLE_NEWCOMER_WALKTHROUGH.md)); open: screenshots, a newcomer run, per-OS versions for macOS / Windows / Linux ([capture plan](web/screenshots/PER_OS_CAPTURE.md)) |
 | 4. Preferences at first boot (hostname, timezone, shell, user) | Medium | ✅ **DONE** (stage 03) |
 | 5. Capacity handling | Small | ✅ **DONE** (stage 01) — reasoned, never seen a real refusal |
 | 6. Web UI to show friends | Medium | ✅ **DONE** presentation-only (stage 02) — marks step 3's screenshot gap |

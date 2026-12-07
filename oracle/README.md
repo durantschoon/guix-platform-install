@@ -2,6 +2,11 @@
 
 **Status (2026-08-27): OV-6 bounded one-shot release complete and live-accepted.** The generic keyless image was published, imported, launched, and accessed with an SSH key supplied only by OCI metadata. The disposable validator passed live acceptance with attributable hashed computation and confirmed exact-instance termination; see the checkpoint linked below.
 
+**New to Guix or Oracle Cloud?** Follow
+[../docs/ORACLE_NEWCOMER_WALKTHROUGH.md](../docs/ORACLE_NEWCOMER_WALKTHROUGH.md)
+instead: browser console only, no Guix needed on your own computer. This
+README is the build-it-yourself reference.
+
 ## How this platform differs from the others
 
 Every other platform in this repo boots the Guix live ISO and runs `guix system init`. **OCI cannot boot an ISO** — it only accepts QCOW2/VMDK custom images uploaded to Object Storage.
