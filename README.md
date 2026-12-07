@@ -19,17 +19,17 @@ which. Source: [`web/index.html`](web/index.html).
 
 | Platform | Use Case | Data Safety | Requirements |
 |----------|----------|-------------|--------------|
-| **[`cloudzy`](cloudzy/)** | Fresh VPS (Cloudzy, etc.) | ⚠️ **WIPES ENTIRE DISK** | VPS with Guix ISO access |
 | **[`framework`](framework/)** | Framework 13 single-boot | ⚠️ **WIPES ENTIRE DISK** | Framework 13, no existing OS needed |
 | **[`framework-dual`](framework-dual/)** | Framework 13 dual-boot with Pop!_OS | ✅ **PRESERVES existing OS** | Framework 13 with Pop!_OS already installed |
-| **[`oracle`](oracle/)** | Oracle Cloud Always Free (x86_64) | N/A (Image-based) | OCI account (QCOW2 custom image) |
+| **[`oracle`](oracle/)** | Oracle Cloud Always Free (x86_64; aarch64 image in progress) | N/A (Image-based) | OCI account (QCOW2 custom image); [newcomer walkthrough](docs/ORACLE_NEWCOMER_WALKTHROUGH.md) |
 | **[`raspberry-pi`](raspberry-pi/)** | Raspberry Pi 3/4/5 | N/A (Image-based) | Apple Silicon Mac for building |
+| **[`cloudzy`](cloudzy/)** | Fresh paid VPS (Cloudzy, etc.); needs re-testing | ⚠️ **WIPES ENTIRE DISK** | VPS with Guix ISO access |
 
 ### Hardware Requirements
 
 - **Disk Space**: 40GB minimum (60GB+ recommended)
 - **RAM**: 2GB minimum (4GB+ recommended)
-- **Architecture**: x86_64 (Framework/VPS) or aarch64 (Raspberry Pi)
+- **Architecture**: x86_64 (Framework, Oracle E2.1.Micro, VPS) or aarch64 (Raspberry Pi; Oracle A1.Flex image in progress)
 - **Secure Boot**: Not supported - disable in BIOS before installation
 
 ---
@@ -44,9 +44,10 @@ guix-platform-install/main/lib/bootstrap-installer.sh | \
 bash -s -- <platform>
 ```
 
-Replace `<platform>` with: `cloudzy`, `framework`, or `framework-dual`
+Replace `<platform>` with: `framework`, `framework-dual`, or `cloudzy`
+(Oracle and the Raspberry Pi are image-based and do not use this command)
 
-**⚠️ WARNING:** `cloudzy` and `framework` will **WIPE YOUR ENTIRE DISK**.
+**⚠️ WARNING:** `framework` and `cloudzy` will **WIPE YOUR ENTIRE DISK**.
 Only use on fresh systems.
 
 See [`QUICKSTART.md`](QUICKSTART.md) for complete instructions.
@@ -61,7 +62,7 @@ See [`QUICKSTART.md`](QUICKSTART.md) for complete instructions.
 - 📚 **Need technical reference?** → [`docs/GUIDE_REFERENCE.md`](docs/GUIDE_REFERENCE.md) - Troubleshooting, technical deep-dives, recovery
 - 👨‍💻 **Contributing to this project?** → [`docs/GUIDE_CONTRIBUTING.md`](docs/GUIDE_CONTRIBUTING.md) - Developer documentation, code patterns, testing
 - 🏛️ **Architecture Decision Records (ADRs)** → [`docs/adr/README.md`](docs/adr/README.md) - Binding architectural decisions and historical refactor records
-- 🖥️ **Platform-specific help?** → See platform READMEs: [`cloudzy/README.md`](cloudzy/README.md), [`framework/README.md`](framework/README.md), [`framework-dual/README.md`](framework-dual/README.md), [`oracle/README.md`](oracle/README.md), [`raspberry-pi/README.md`](raspberry-pi/README.md)
+- 🖥️ **Platform-specific help?** → See platform READMEs: [`framework/README.md`](framework/README.md), [`framework-dual/README.md`](framework-dual/README.md), [`oracle/README.md`](oracle/README.md), [`raspberry-pi/README.md`](raspberry-pi/README.md), [`cloudzy/README.md`](cloudzy/README.md)
 
 **Not sure where to start?** See [`docs/README.md`](docs/README.md) for complete documentation navigation with suggested reading paths.
 
@@ -92,11 +93,13 @@ See [`QUICKSTART.md`](QUICKSTART.md) for complete instructions.
 - ✅ **Verification Guide**: See
   [`docs/VERIFICATION.md`](docs/VERIFICATION.md) -
   Verify installation integrity
-- 🚀 **VPS Installation**: See [`cloudzy/README.md`](cloudzy/README.md)
 - 💻 **Framework 13 Single-Boot**: See [`framework/README.md`](framework/README.md)
 - 💻 **Framework 13 Dual-Boot**: See [`framework-dual/README.md`](framework-dual/README.md)
+- ☁️ **Oracle Cloud Always Free**: See [`oracle/README.md`](oracle/README.md),
+  or [`docs/ORACLE_NEWCOMER_WALKTHROUGH.md`](docs/ORACLE_NEWCOMER_WALKTHROUGH.md) if new to Guix
 - 🥧 **Raspberry Pi 3/4/5** (Experimental): See
   [`raspberry-pi/README.md`](raspberry-pi/README.md)
+- 🚀 **VPS Installation** (paid, needs re-testing): See [`cloudzy/README.md`](cloudzy/README.md)
 
 ---
 
@@ -127,7 +130,120 @@ See [`QUICKSTART.md`](QUICKSTART.md) for complete workflow.
 
 ## Installation Types
 
-### 1. VPS Fresh Install (Cloudzy)
+### 1. Framework 13 Single-Boot
+
+**⚠️ THIS WILL DESTROY ALL DATA ON THE TARGET DEVICE!**
+
+Designed for **Framework 13 laptops** where you want Guix as your only OS:
+
+- **Wipes the entire disk** and creates new partitions
+- **Destroys all existing data** on the laptop
+- **Replaces any existing OS** with minimal Guix
+- **WiFi firmware** needed after boot (add via customize tool)
+
+**Prerequisites:**
+
+- Fresh Framework 13 or willingness to wipe everything
+- Guix live ISO
+- Backup of all important data
+
+**Installation:** See [`framework/README.md`](framework/README.md)
+
+**After Boot:** See
+[`postinstall/CUSTOMIZATION.md`](postinstall/CUSTOMIZATION.md) to add
+WiFi/desktop
+
+---
+
+### 2. Framework 13 Dual-Boot
+
+**Safe dual-boot installation alongside existing Pop!_OS.**
+
+Designed for Framework 13 laptops with existing Pop!_OS installations:
+
+- **Preserves** existing Pop!_OS installation
+- **Reuses** existing EFI System Partition
+- **Creates** new Guix partition in free space
+- **Shares** bootloader with Pop!_OS
+
+**Prerequisites:**
+
+- Existing Pop!_OS installation
+- At least 40-60GB free space (unallocated)
+- Backup of important data
+
+**Installation:** See [`framework-dual/README.md`](framework-dual/README.md)
+
+**After Boot:** See
+[`postinstall/CUSTOMIZATION.md`](postinstall/CUSTOMIZATION.md) to add
+desktop/WiFi
+
+---
+
+### 3. Oracle Cloud Always Free
+
+**Image-based: no ISO, no disk wiping.** OCI cannot boot an installer ISO, so a
+prebuilt Guix System image is imported as a custom image and launched. Your
+SSH key is supplied at launch, so one published image serves everyone.
+
+- **x86_64** `VM.Standard.E2.1.Micro` (1 GiB RAM): published image, verified
+  on live instances
+- **aarch64** `VM.Standard.A1.Flex` (up to 24 GB RAM): image in progress
+  (`CHECKLIST.md` G2.0)
+
+**New to Guix or Oracle?** Follow
+[`docs/ORACLE_NEWCOMER_WALKTHROUGH.md`](docs/ORACLE_NEWCOMER_WALKTHROUGH.md):
+browser console only, no Guix needed on your own computer.
+
+**Building the image yourself:** See [`oracle/README.md`](oracle/README.md)
+
+**After Boot:** See
+[`oracle/postinstall/README.md`](oracle/postinstall/README.md)
+
+---
+
+### 4. Raspberry Pi (Apple Silicon Required)
+
+⚠️ **REQUIRES APPLE SILICON MAC** - Build Raspberry Pi images on M1/M2/M3/M4 Macs.
+
+Designed for building **Raspberry Pi 3/4/5** images using Apple Silicon:
+
+- **Build on Mac** with Apple Silicon (M1/M2/M3/M4)
+- **Native ARM64** compilation (no cross-compilation needed)
+- **Single image** works on Pi 3, 4, and 5 (all aarch64)
+- **Manual firmware** addition (licensing restrictions)
+- **Flash to SD card** and boot on any compatible Raspberry Pi
+
+**Prerequisites:**
+
+- **Apple Silicon Mac** (M1, M2, M3, or M4) - Intel Macs won't work
+- **Raspberry Pi** (3, 4, or 5)
+  - Pi 5: 4GB+ recommended (best performance)
+  - Pi 4: 2GB+ works well
+  - Pi 3: 1GB (headless/server only)
+- MicroSD card (32GB+, Class 10)
+- Guix installed on your Mac
+- Balena Etcher or `dd` for SD card flashing
+
+**Installation:** See [`raspberry-pi/README.md`](raspberry-pi/README.md)
+**After Boot:** Use customize tool + shared recipes
+
+**Why Apple Silicon?**
+
+- Native ARM64 architecture (same as all Raspberry Pi models)
+- Fast builds without emulation
+- Build once, works on Pi 3, 4, and 5
+- Proven workflow on M-series Macs
+- Simplified process compared to cross-compilation
+
+---
+
+### 5. VPS Fresh Install (Cloudzy)
+
+> **Paid option, lowest priority, needs re-testing.** Kept because a VPS
+> with Guix ISO access is a real use case. Whether this installer still works
+> end to end is to be revisited; Oracle's free tier covers the cloud case for
+> now.
 
 **⚠️ THIS WILL DESTROY ALL DATA ON THE TARGET DEVICE!**
 
@@ -167,92 +283,6 @@ the existing system with Guix. It will:
 **After Boot:** See
 [`postinstall/CUSTOMIZATION.md`](postinstall/CUSTOMIZATION.md) to add
 SSH/packages
-
----
-
-### 2. Framework 13 Single-Boot
-
-**⚠️ THIS WILL DESTROY ALL DATA ON THE TARGET DEVICE!**
-
-Designed for **Framework 13 laptops** where you want Guix as your only OS:
-
-- **Wipes the entire disk** and creates new partitions
-- **Destroys all existing data** on the laptop
-- **Replaces any existing OS** with minimal Guix
-- **WiFi firmware** needed after boot (add via customize tool)
-
-**Prerequisites:**
-
-- Fresh Framework 13 or willingness to wipe everything
-- Guix live ISO
-- Backup of all important data
-
-**Installation:** See [`framework/README.md`](framework/README.md)
-
-**After Boot:** See
-[`postinstall/CUSTOMIZATION.md`](postinstall/CUSTOMIZATION.md) to add
-WiFi/desktop
-
----
-
-### 3. Framework 13 Dual-Boot
-
-**Safe dual-boot installation alongside existing Pop!_OS.**
-
-Designed for Framework 13 laptops with existing Pop!_OS installations:
-
-- **Preserves** existing Pop!_OS installation
-- **Reuses** existing EFI System Partition
-- **Creates** new Guix partition in free space
-- **Shares** bootloader with Pop!_OS
-
-**Prerequisites:**
-
-- Existing Pop!_OS installation
-- At least 40-60GB free space (unallocated)
-- Backup of important data
-
-**Installation:** See [`framework-dual/README.md`](framework-dual/README.md)
-
-**After Boot:** See
-[`postinstall/CUSTOMIZATION.md`](postinstall/CUSTOMIZATION.md) to add
-desktop/WiFi
-
----
-
-### 4. Raspberry Pi (Apple Silicon Required)
-
-⚠️ **REQUIRES APPLE SILICON MAC** - Build Raspberry Pi images on M1/M2/M3/M4 Macs.
-
-Designed for building **Raspberry Pi 3/4/5** images using Apple Silicon:
-
-- **Build on Mac** with Apple Silicon (M1/M2/M3/M4)
-- **Native ARM64** compilation (no cross-compilation needed)
-- **Single image** works on Pi 3, 4, and 5 (all aarch64)
-- **Manual firmware** addition (licensing restrictions)
-- **Flash to SD card** and boot on any compatible Raspberry Pi
-
-**Prerequisites:**
-
-- **Apple Silicon Mac** (M1, M2, M3, or M4) - Intel Macs won't work
-- **Raspberry Pi** (3, 4, or 5)
-  - Pi 5: 4GB+ recommended (best performance)
-  - Pi 4: 2GB+ works well
-  - Pi 3: 1GB (headless/server only)
-- MicroSD card (32GB+, Class 10)
-- Guix installed on your Mac
-- Balena Etcher or `dd` for SD card flashing
-
-**Installation:** See [`raspberry-pi/README.md`](raspberry-pi/README.md)
-**After Boot:** Use customize tool + shared recipes
-
-**Why Apple Silicon?**
-
-- Native ARM64 architecture (same as all Raspberry Pi models)
-- Fast builds without emulation
-- Build once, works on Pi 3, 4, and 5
-- Proven workflow on M-series Macs
-- Simplified process compared to cross-compilation
 
 ---
 
