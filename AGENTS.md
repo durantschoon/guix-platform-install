@@ -18,7 +18,6 @@ this file, and fix this file.
 | **`docs/ORACLE_VALIDATION_STAGES.md`** | The Oracle validation work currently in flight and its release gates. |
 | **`docs/GIPS_BENCHMARK_PROTOCOL.md`** | The near-term goal: the pre-registered GIPS timing experiment, its blocking amendment, and what may be claimed from it. |
 | **`docs/ORACLE_ONE_CLICK_ROADMAP.md`** | The friend-facing Oracle path; only the console walkthrough/screenshots remain. |
-| **`docs/stages/README.md`** | How delegated implementation works here — numbered stage prompts, isolated worktrees, review gates, and the stage table. |
 | **`docs/STORY.md`** | Narrative of how the hard problems were actually diagnosed. The one doc that inverts the usual technical/narrative ratio. Optional, but it explains *why* several odd-looking decisions are correct. |
 
 ## Where the project is (2026-10-05)

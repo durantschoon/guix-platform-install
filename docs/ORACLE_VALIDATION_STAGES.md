@@ -1,8 +1,8 @@
 # Oracle validation staged work plan
 
 These `OV-*` stages are the canonical execution order for the disposable OCI
-validator.  They are distinct from the repository-wide delegated stages under
-`docs/stages/` and from the validator's user-facing `Stage 0` probe and
+validator.  They are distinct from the repository-wide delegated stages
+(whose working records are not kept in this repository) and from the validator's user-facing `Stage 0` probe and
 `Stage 1` one-shot command names.
 
 Only one `OV-*` stage is active at a time.  Every live action updates
@@ -191,7 +191,7 @@ instance. Retaining an instance for later tasks and exposing MCP tools are
 post-release work, but this release must not conflate instance, execution, and
 source identities in a way that blocks them.
 
-The repository-wide stage sequence in `docs/stages/` implements OV-6:
+The repository-wide stage sequence implements OV-6:
 
 1. **Stage 05 — bounded one-shot contract.** Freeze versioned request, status,
    and result shapes; keep instance/execution/source identities distinct; add

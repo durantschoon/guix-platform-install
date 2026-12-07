@@ -865,8 +865,7 @@ makes an Oracle free-tier account, chooses a few preferences, waits, and is up
 and running.
 
 **Steps 1, 2, 4, 5 and 6 are DONE.** Step 1 (`59987c9`) was the unlock; steps
-4-6 were built through the stage pipeline — see
-[docs/stages/](docs/stages/). The generic image in step 2 passed its live
+4-6 were built afterwards as separately reviewed changes. The generic image in step 2 passed its live
 metadata-only login gate on 2026-08-11. Step 3 remains as documentation and
 screenshots, not as a blocked implementation path.
 

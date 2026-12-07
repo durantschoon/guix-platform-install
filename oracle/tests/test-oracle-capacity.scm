@@ -25,8 +25,7 @@
 ;;; wording Oracle emits today, whether walking to a second availability
 ;;; domain actually succeeds, or the shape of the CLI's stderr on a live
 ;;; failure.  The fixtures below are the documented forms of the error,
-;;; not captured transcripts.  See docs/stages/stage-01-REPORT.md,
-;;; "Unverified claims".
+;;; not captured transcripts.
 ;;;
 ;;; Run: guile --no-auto-compile -s oracle/tests/test-oracle-capacity.scm
 ;;; Exits 0 if every check passes, 1 otherwise.

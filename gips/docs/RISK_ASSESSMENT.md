@@ -29,7 +29,7 @@ GIPS is a public, peer-to-peer network.
 
 ### B. Lack of Key Revocation (Medium Risk)
 
-GIPS does not currently have a dynamic key revocation or expiration mechanism (the remaining design lives in `docs/stages/completed/stage-22-SKETCH-expanded-into-29-30.md`).
+GIPS does not currently have a dynamic key revocation or expiration mechanism; its design is not yet written up in this repository.
 
 - **The Risk:** If your publisher signing key is stolen, the attacker can sign malicious packages under your identity indefinitely.
 - **Mitigation:** You must manually distribute out-of-band notices to your subscribers to remove your compromised key from their `trusted_publishers` configuration. Guard your signing key (`chmod 0600`) as you would a high-value PGP or SSH key.

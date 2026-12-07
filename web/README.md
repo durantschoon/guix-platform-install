@@ -42,8 +42,7 @@ changes what the page *is*.
    from a USB stick.
 2. **No `<form>`, `<input>`, or `<textarea>`. Ever.** Not for an OCI API key,
    not for a tenancy OCID, not for a private key, not for an email address.
-   This repository must never be a place someone types a credential — see
-   guardrail 9 in [../docs/stages/README.md](../docs/stages/README.md). If a
+   This repository must never be a place someone types a credential. If a
    change appears to need an input field, that change is out of scope for this
    page.
 3. **No JavaScript at all**, not even inline. A copy-to-clipboard button is the
