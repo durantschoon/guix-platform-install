@@ -56,13 +56,15 @@ Because Guix packages must match architectures, decide based on what machines yo
 > **IPFS Package Name in GNU Guix:**
 > In current GNU Guix, the IPFS (Kubo) package is named **`kubo`** (`gnu/packages/ipfs.scm`). Running `guix install ipfs` will fail with `unknown package`.
 
-To install all GIPS build, runtime, and cryptographic dependencies in one shot (`kubo`, `rust` with cargo, `pkg-config`, `openssl`, `sqlite`, `guile-gcrypt`, `just`, `curl`, `jq`), run on each machine:
+To install the GIPS runtime dependencies (`kubo`, `gnunet`, `guile-gcrypt`, `guile-json`, `just`, `curl`, `jq`, plus `rust`/`cargo` in the default manifest; build-only C/Rust toolchain dependencies `pkg-config`, `openssl`, `sqlite` live in `gips/manifest-build.scm`), run on each machine:
 
 ```bash
 # From repository root:
 make gips-bundle
 # Or directly via Guix:
 guix package -m gips/manifest.scm
+# When compiling gipsd from source, also include build dependencies:
+guix shell -m gips/manifest-build.scm
 ```
 
 ---
@@ -116,10 +118,11 @@ make gips-subscribe GNS_NAME=other.gnu   # add another feed later
 ```
 
 > [!WARNING]
-> Subscribing records the name; *resolving* it goes through GNS. As verified on
-> 2026-09-21, GIPS's GNS **publish** command does not match the real
-> `gnunet-gns` tool, so a Hub cannot yet announce its feed and a subscribed
-> Spoke has nothing to resolve. Tracked as G1.1b in `CHECKLIST.md`.
+> Subscribing records the name; *resolving* it goes through GNS. `gips-gns`
+> now publishes via `gnunet-namestore`, and GNUnet 0.27.0 is installed on the
+> Oracle test VMs, **but** live cross-machine GNUnet peer discovery is still
+> blocked on UDP key-exchange / IPv6 transport failures (verified 2026-10-05).
+> Tracked as G1.1b in `CHECKLIST.md`.
 
 How it then works, verified by reading `gips/components/gips-http/src/lib.rs`
 on 2026-09-20, not yet by a live two-node run:
@@ -172,7 +175,7 @@ plan for measuring it, and what may and may not be claimed from the result, is
 
 | Target | Description |
 |---|---|
-| `make gips-bundle` | Installs complete GIPS tooling bundle (`kubo`, `rust`, `guile-gcrypt`, etc.) via `gips/manifest.scm`. |
+| `make gips-bundle` | Installs GIPS runtime tooling (`kubo`, `gnunet`, `guile-gcrypt`, `guile-json`, etc.) via `gips/manifest.scm` (build-only deps are in `gips/manifest-build.scm`). |
 | `make gips-hub` | Initializes this node as the Hub (builder): sets up keys, starts daemons, and outputs Spoke connection info. |
 | `make gips-spoke` | Connects this node as a Spoke (consumer): authorizes Hub key in `/etc/guix/acl`, starts daemons, and subscribes to `GNS_NAME`. |
 | `make gips-subscribe` | Subscribes this node's `gipsd` to the feed `GNS_NAME` (waits for the daemon; fails loudly). |

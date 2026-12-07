@@ -191,7 +191,10 @@ With steps 1-2 done, the friend needs no CLI and no Guix at all:
 
 Deliverable is documentation plus screenshots, not code.
 
-## Step 4 — Preferences
+## Step 4 — Preferences (DONE)
+
+Implemented via the Oracle first-boot preferences flow (merged on `main`).
+Original scoping rationale preserved below for context:
 
 `oracle-image.scm` hardcodes `%user-name "guix"`, `%host-name "guix-oracle"`,
 `%timezone "America/New_York"`, and the locale.
@@ -287,7 +290,7 @@ in three deliberate phases:
 | 1. Metadata SSH keys | Medium | **DONE and VERIFIED** on a live instance 2026-08-11 |
 | 2. Publish generic image | Small | ✅ **DONE** 2026-08-11 — released, imported, launched, verified keyless |
 | 3. Console-only path docs | Small | **UNBLOCKED — the only step left for 1.0** |
-| 4. Preferences at first boot | Medium | Step 1 verified |
+| 4. Preferences at first boot | Medium | **DONE** — first-boot preferences implemented |
 | 5. Capacity handling | Small | **DONE** — stage 01; reasoned, never seen a real refusal |
 | 6. Web UI (presentation) | Medium | **DONE** — `web/index.html`; accurately marks step 3's screenshot gap |
 | 7. GIPS Live Testing & Dual Image | Medium | Step 3 & live recipe validation on retained instance |

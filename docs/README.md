@@ -63,6 +63,26 @@
 - **[Console Font Tips](CONSOLE_FONT_TIPS.md)** - High-DPI display fonts
 - **[Disable rsyslog MARK](DISABLE_RSYSLOG_MARK.md)** - Disable keepalive messages
 - **[GNOME Login Troubleshooting](GNOME_LOGIN_TROUBLESHOOTING.md)** - Desktop environment issues
+- **[Channel Pinning Policy](CHANNEL_PINNING_POLICY.md)** - Moving channel pins safely
+- **[Personal Config Contract](PERSONAL_CONFIG_CONTRACT.md)** - Post-install personal configuration contract
+
+### Oracle Cloud & Validation
+- **[Oracle One-Click Roadmap](ORACLE_ONE_CLICK_ROADMAP.md)** - Generic image and friend-facing onboarding path
+- **[Oracle Validation Stages](ORACLE_VALIDATION_STAGES.md)** - OV-0 through OV-6 release gates
+- **[Oracle Validation Checkpoint](ORACLE_VALIDATION_CHECKPOINT.md)** - Live-cloud restart point and current status
+- **[Oracle Test Artifact Lifecycle](ORACLE_TEST_ARTIFACT_LIFECYCLE.md)** - `IN_TEST` ownership and cleanup policy
+
+### GIPS (Peer-to-Peer Substitutes)
+- **[GIPS Multi-Machine Sync](GIPS_MULTI_MACHINE_SYNC.md)** - Hub/spoke setup and Makefile targets
+- **[GIPS Benchmark Protocol](GIPS_BENCHMARK_PROTOCOL.md)** - Pre-registered timing comparison protocol
+- **[GIPS Subsystem README](../gips/README.md)** - Daemon, CLI, and Guile API overview
+
+### Architecture, ADRs & Roadmaps
+- **[Architecture Decision Records](adr/README.md)** - Binding architectural decisions and historical refactor records
+- **[Platform Refactor Decisions](PLATFORM_REFACTOR_DECISIONS.md)** - Cross-platform design rationale
+- **[Hardware Facets Roadmap](HARDWARE_FACETS_ROADMAP.md)** - Future hardware-faceted solution sharing
+- **[Dormant Goals](DORMANT_GOALS.md)** - Paused or deferred work
+- **[Known-Good Captures](../known-good/README.md)** - Provenance-captured bootable machine configs
 
 ## 🗺️ Suggested Reading Paths
 
@@ -97,7 +117,8 @@
 - **[Guile Conversion](GUILE_CONVERSION.md)** - Bash to Guile conversion
 - **[Time Tracking Retrospective](TIME_TRACKING_RETROSPECTIVE.md)** - Process insights
 - **[Batch Conversion Best Practices](BATCH_CONVERSION_BEST_PRACTICES.md)** - Conversion workflow
-- **[CLAUDE.md](../CLAUDE.md)** - Development notes for AI assistants
+- **[AGENTS.md](../AGENTS.md)** - Current-state orientation for AI assistants
+- **[CLAUDE.md](../CLAUDE.md)** - Development rules for AI assistants
 - **[Checklist](../CHECKLIST.md)** - Development status
 
 ---
