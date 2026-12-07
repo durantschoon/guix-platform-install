@@ -10,7 +10,7 @@
 aa5c9f59fc4f780358c9a0e239b8eb640e1031d226bd64d731aef4078eea0a2b  ./cloudzy/install/01-partition.go
 afe036905ac887402c9cec059a441340f81663adc5c595ff6afa99d2807bf77b  ./cloudzy/install/02-mount.go
 6c48ca627b53d3bac4f7012490c076f2036c9a8d6c781025da6afbe627e09d46  ./cloudzy/install/03-config.go
-2fe66a20f754dd5fc59ffee913ac1e418d3495b9da632cd9f73cb248c5b7ef78  ./cloudzy/install/04-system-init.go
+256de9e5e46bdc63b28d341e898260929211120c0fe78f469473ed6ced7e52a5  ./cloudzy/install/04-system-init.go
 2f5888d739db6a21bf724a73712cf6b4299355cc42bb694c39d65f328d322e49  ./cloudzy/install/state.go
 b2d66c39f05a9943073c963eb1763993f4873841c28eab1e888c7500fc09d20b  ./cmd/hash-to-words/main.go
 2a6a93d83ad59fd45b081a76d09dddf94c19cf052dc2f56eb4e8dc0613847fed  ./cmd/hash-to-words/main_test.go
@@ -20,20 +20,21 @@ f10bcba49ce7e09627d77e7ac2d145da55b89d51b9eb700671a7a020037f0277  ./cmd/oracle-d
 1a82694bf3322517f235af74b82653b464fcdb817730c65c34c0552e7e39c9e6  ./cmd/oracle-ssh/main_test.go
 e3eaad3ec7777e94cd432517e015c1953b6ccb2ced0eb5cfde480178ddf7c0d9  ./cmd/oracle-wizard/main.go
 01ac5dd4cf5b462f430c92609a4de27999f8fb4b2624c5aba88bf90afa5642a3  ./cmd/oracle-wizard/main_test.go
-87ff9680afccece0272a5dc48dc51c43c4ff8684e418b88c88bc3bee319f8928  ./cmd/recovery/main.go
+f1316adc28ecf6f03c5022cac34a6f73a661b89bec334de609ff96f7b727f151  ./cmd/recovery/main.go
+56454a2c5a6b95367c91b2dc631fc707b1de51b8d7396becdab65a6fd7225e32  ./cmd/recovery/main_test.go
 bd9b4134a571950587bd34384d64c894b0f3b748a4c5903fa3dc1a1629acb6f0  ./framework-dual/install/01-partition-check.go
 62e75320502e863ae1e927d75cf9e61aa89acbefe56f7293fc10c3451ff59eac  ./framework-dual/install/01-partition-check_test.go
 cb21308d6873b378ee6a6db59c2fb86b31a317cd3ccedde9783150b94ddeb811  ./framework-dual/install/02-mount-existing.go
 f14b5c13b9f056167119b6d33d1ca684202eb7b729db09c9abd967d56bb54882  ./framework-dual/install/02-mount-existing_test.go
 a9639da1226ef377e881b0e6b24c7926bda73be84fd544598ab9213408dbea53  ./framework-dual/install/03-config-dual-boot.go
 9a200edd381180ce501ba0e5380f592b1fb2a5f8fb40679bea6f336b9cdbdab5  ./framework-dual/install/03-config-dual-boot_test.go
-e77eb1513b595f74ca837f02b576750d3a10e86570efed8079899c807afe69b7  ./framework-dual/install/04-system-init.go
+0f22839ff333106ab4fb50bbbee9bf4a0e51a49a55def1ee22a62de48218011e  ./framework-dual/install/04-system-init.go
 8fb7f99a29777c429c071e0eeb2e09055fe3b63e4eef37b03373f73daa501441  ./framework-dual/install/state.go
 feb2b8b8e2cb190fb35cb7a359015ab197d0d555fcc717d2c9fcb2243f0b8ead  ./framework/install/01-partition.go
 032b5ca87fe76594bd9072939c895e560c510a15ee3e050fb8bee3dd33ec4550  ./framework/install/02-mount.go
 b47c2f4e3819bd25bc64e0866e58ef3c243b5693ebccf609800dd689e487e09e  ./framework/install/03-config.go
 d1471db6cd0d6ce0b5d3942a49c37e44f9c42d2a4624c2fdc0969e96e57c6573  ./framework/install/03-config_test.go
-67fa72a24f4ec4d569259f9ec0b245ea9ae599867b6cc43e3ffd781fe19e1d84  ./framework/install/04-system-init.go
+9554468766000c72bfbbf3fa06f209cf7fa249c9756e48e7c432f5d87029cc40  ./framework/install/04-system-init.go
 abc5adff7532385203b236564f6aa59b1755f1f3e091cb5f3b66ae1e9cffc39f  ./framework/install/state.go
 a2a252e8fc90cdb8fa3dc2e17e449fedaefb752709e6e95d84aeabab91db373f  ./internal/sshwait/probe.go
 eeee6b5ee01e8471eb29014137f975f9dd8618c479c04d01cdabf4c66c85859c  ./internal/sshwait/spinner.go
@@ -41,19 +42,18 @@ dafd07497889efa73fb7599ebd25000790e6b99675135b7a9ae401f8df64f5af  ./internal/ssh
 ed08d6b8761ee8ad2a57b235dc1998ebfbf929e35b3ad301bb040d3d71c7adfc  ./internal/sshwait/wait.go
 cf0e0f9a551560cf335782c3cf1e8301c044911eec3a302e0cacf489b6fd2e68  ./lib/check-kernel-modules.go
 499c5b966dee469aa4c2e23e58e33a43108b5126649210d1477357b31b6b2a4a  ./lib/colors.go
-85ce6df9cd1ac0dbfd3277edc13e4c46a596148e2b891673d0083cd046790271  ./lib/common.go
-6443d337c5ad466ced159f0625a2103a5d7ea53fd10f05aa50a021a47f0ff9eb  ./lib/common_test.go
+7138596fc899dbb8430d01c991ee3858e92bc46220809d11209b18ec592d5ef2  ./lib/common.go
+3a272b2113d1b34e6b724a5ed6503f6c4d1853f87928e991077a64c764c89454  ./lib/common_test.go
 bfa98554c4ff79f3439bef5218c0bc6d4a9f4aff48efaa7ff7e07114b87407bc  ./lib/mirrors.go
 fcae4d891558029657d055bb304d55ee2961e0dbbe6a3f58b590129e14a5b207  ./lib/mirrors_test.go
-3d5fec67f986f4261d7f960e87f65e9094ef0b36ed09a4e700a42cbbc66179eb  ./run-remote-steps.go
+9ac07e7b8af8cd9f72d76f85b2dd977fbc5e75f105328b91e21d108ff27fa220  ./run-remote-steps.go
 
 ## Critical Shell Scripts
 
 ac95cddc484e50efb6baeb4283c275216815de0531ca49ec564ade718702b028  lib/bootstrap-installer.sh
-fe130267b22e0848d80a5e2808dcf30ead87bc0ba1162b9604315772d566afd0  lib/bootstrap-installer.scm
-2194da80b4bb36c7657154c42931403afb5531bf5617279f512e057315c385bc  lib/clean-install.scm
+755aac98b00354da0bdd1db89b545a826e94e834eca4e75dbe88186838ed62f8  lib/bootstrap-installer.scm
+e1950b9537524966faf75971f363b8d096cd7f30b66e1e3a78593e96dac3aaff  lib/clean-install.scm
 53601c8329730347d85b5d3cf47c3238e3396be84be2749f7b60c2b5111821b4  lib/verify-guix-install.scm
-813689bfb6e4d23bfeb549bfd9532d60af19005e7ff0fa940d3bc754cbe715bc  lib/recovery-complete-install.sh
 7ba7183ec8de691428cf30aed2c550e085b79869644e4a64fd44a68c0769597f  lib/fix-iso-artifacts.sh
 
 ## Guile Library Scripts
@@ -61,12 +61,12 @@ fe130267b22e0848d80a5e2808dcf30ead87bc0ba1162b9604315772d566afd0  lib/bootstrap-
 29f1b3853b6f85ff4e23b86c89578f2c8cdb30726414d35df03c442af42c4ac3  lib/guile-config-helper.scm
 430ae44ba9afec422b9be1a56eef765e6dfbc2e8beb98ef7fffdcfd8af87d115  lib/bootstrap-postinstall.scm
 89d2c2b52d5da202b0dc4d7de2dc7121bc74c023cd601a4b24a07aee69d81d46  lib/fix-network.scm
-cf72b297e8043a00058ad0f5baa3806b175e91c34c315a21659074d6082925bc  lib/finish-installation.scm
+2579934dddc93670437273ec876c04e32056507212deaf6c551a12386372998f  lib/finish-installation.scm
 862cb325a5dae667aba59d10eb99b1b87d2dda068f114d524f7c3514055cf25f  postinstall/lib.scm
 
 ## Diagnostic Scripts
 
-4bcc9974a356c4b6db4ac82c5b4d8f7f4f943af11cb413eb46ace2042ea6bbed  lib/validate-before-deploy.sh
+940c70b5c3604725a769d263c32c5946dabcc7b32a001177cd7f1df8c880dc72  lib/validate-before-deploy.sh
 61c42f1a2ea25fcaebc46f8b66b28c4c44178f9b3917dce6a21141616460bfa2  diagnose-guix-build.sh
 f6c1207f91bce6538f2de25252655713b0fc78758998717f205038fe14d8fd2e  investigate-kernel-location.sh
 
