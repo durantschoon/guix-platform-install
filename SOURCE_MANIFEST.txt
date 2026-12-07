@@ -49,8 +49,8 @@ fcf87db6aaf77059af1026e3dce07d3ebd91d6a7567d49731360d3cee82c8203  ./run-remote-s
 
 ## Critical Shell Scripts
 
-679c7a7fdbd303bf5316e363a972e32690fe92b6601a44b40896a6522ef8f5d8  lib/bootstrap-installer.sh
-b6c21e662ca071bec4dcb734fc7abc95f431e1e91655366473aa349508ab17f5  lib/clean-install.sh
+c594569298f4fbec7d2f84d8a324742ed6d483955ac7011eaa0a70a5678c97c1  lib/bootstrap-installer.sh
+2194da80b4bb36c7657154c42931403afb5531bf5617279f512e057315c385bc  lib/clean-install.scm
 11537f49ea21ecc83299bc2b6ace77b0e12682b2b89937573e70d8a676e32997  lib/verify-guix-install.sh
 2ddcad3a4a3be5609ada71192207c59f9f57d54bf878aa8a46b90a958128f76c  lib/recovery-complete-install.sh
 7ba7183ec8de691428cf30aed2c550e085b79869644e4a64fd44a68c0769597f  lib/fix-iso-artifacts.sh
@@ -65,7 +65,7 @@ cf72b297e8043a00058ad0f5baa3806b175e91c34c315a21659074d6082925bc  lib/finish-ins
 
 ## Diagnostic Scripts
 
-99d17451060332acd76f6519dca55d4226edc45641f4687536ebacfe7eee3728  lib/validate-before-deploy.sh
+716828e5746df0f65bd1155f8dcc4c77bb505487feb5477d146b3222afc1582a  lib/validate-before-deploy.sh
 61c42f1a2ea25fcaebc46f8b66b28c4c44178f9b3917dce6a21141616460bfa2  diagnose-guix-build.sh
 f6c1207f91bce6538f2de25252655713b0fc78758998717f205038fe14d8fd2e  investigate-kernel-location.sh
 
