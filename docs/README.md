@@ -77,8 +77,7 @@
 - **[GIPS Benchmark Protocol](GIPS_BENCHMARK_PROTOCOL.md)** - Pre-registered timing comparison protocol
 - **[GIPS Subsystem README](../gips/README.md)** - Daemon, CLI, and Guile API overview
 
-### Architecture, ADRs & Roadmaps
-- **[Architecture Decision Records](adr/README.md)** - Binding architectural decisions and historical refactor records
+### Architecture & Roadmaps
 - **[Platform Refactor Decisions](PLATFORM_REFACTOR_DECISIONS.md)** - Cross-platform design rationale
 - **[Hardware Facets Roadmap](HARDWARE_FACETS_ROADMAP.md)** - Future hardware-faceted solution sharing
 - **[Dormant Goals](DORMANT_GOALS.md)** - Paused or deferred work

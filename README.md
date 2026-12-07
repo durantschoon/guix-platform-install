@@ -61,7 +61,6 @@ See [`QUICKSTART.md`](QUICKSTART.md) for complete instructions.
 - 💻 **Setting up dual-boot?** → [`docs/GUIDE_DUAL_BOOT.md`](docs/GUIDE_DUAL_BOOT.md) - Framework 13 + Pop!_OS dual-boot guide
 - 📚 **Need technical reference?** → [`docs/GUIDE_REFERENCE.md`](docs/GUIDE_REFERENCE.md) - Troubleshooting, technical deep-dives, recovery
 - 👨‍💻 **Contributing to this project?** → [`docs/GUIDE_CONTRIBUTING.md`](docs/GUIDE_CONTRIBUTING.md) - Developer documentation, code patterns, testing
-- 🏛️ **Architecture Decision Records (ADRs)** → [`docs/adr/README.md`](docs/adr/README.md) - Binding architectural decisions and historical refactor records
 - 🖥️ **Platform-specific help?** → See platform READMEs: [`framework/README.md`](framework/README.md), [`framework-dual/README.md`](framework-dual/README.md), [`oracle/README.md`](oracle/README.md), [`raspberry-pi/README.md`](raspberry-pi/README.md), [`cloudzy/README.md`](cloudzy/README.md)
 
 **Not sure where to start?** See [`docs/README.md`](docs/README.md) for complete documentation navigation with suggested reading paths.
