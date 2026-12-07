@@ -265,6 +265,14 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
     - [ ] M1. EWM builds for aarch64 (Rust + Smithay; only ever built on
       x86_64). First check: cross `cargo check` against Guix's aarch64
       substitutes on an x86 host.
+      *2026-12-07, partial:* at guix `df2d121` every C dependency of the
+      known-good build line (libinput, libseat, eudev, libxkbcommon, mesa,
+      wayland, glib, libdisplay-info, pipewire) has aarch64-linux
+      substitutes. Nothing to compile. Guix's Rust cross sysroot for
+      aarch64 does not (cross gcc + glibc + std would build from source), too
+      heavy for an x86 container under Rosetta. EWM itself (`d3cb007`, 276
+      crates) has not been compiled for aarch64 yet. The decisive test is a
+      native build on Apple Silicon.
     - [ ] M2. EWM runs on UTM's virtio-gpu with Mesa software rendering (or
       UTM's GL-accelerated display).
     - [ ] M3. The Mac's Command key reaches the guest as Super (`s-*` bindings)
