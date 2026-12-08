@@ -54,7 +54,7 @@ ac95cddc484e50efb6baeb4283c275216815de0531ca49ec564ade718702b028  lib/bootstrap-
 65bbcd64e8eb5cb925fd5fd55fb1829f5d0f4e7d3359bbb39489a78005e6ffee  lib/bootstrap-installer.scm
 a3b676f885dff79b33cdd54361847c36e6abc25c54b70926d248df52ba404dec  lib/clean-install.scm
 5070112039f4c2b3fbcdc0f042a82e70cdde1eb58f9678706798e29148300dfe  lib/verify-guix-install.scm
-7ba7183ec8de691428cf30aed2c550e085b79869644e4a64fd44a68c0769597f  lib/fix-iso-artifacts.sh
+6d9fcfddcac560024ce6b220990c9e25a6243cf3a436c6e3e8d4ee72ebb83cb4  lib/fix-iso-artifacts.scm
 
 ## Guile Library Scripts
 
@@ -66,7 +66,7 @@ a3b676f885dff79b33cdd54361847c36e6abc25c54b70926d248df52ba404dec  lib/clean-inst
 
 ## Diagnostic Scripts
 
-623541d5f4ce710e111b15b93a046035cabebf7542435e1997baef50d0a5f1b6  lib/validate-before-deploy.sh
+96c013f4d1ffb94123ac8961d5880948870f05f3720a6cd38ee57303692c2235  lib/validate-before-deploy.sh
 61c42f1a2ea25fcaebc46f8b66b28c4c44178f9b3917dce6a21141616460bfa2  diagnose-guix-build.sh
 f6c1207f91bce6538f2de25252655713b0fc78758998717f205038fe14d8fd2e  investigate-kernel-location.sh
 
