@@ -66,7 +66,7 @@ a3b676f885dff79b33cdd54361847c36e6abc25c54b70926d248df52ba404dec  lib/clean-inst
 
 ## Diagnostic Scripts
 
-940c70b5c3604725a769d263c32c5946dabcc7b32a001177cd7f1df8c880dc72  lib/validate-before-deploy.sh
+623541d5f4ce710e111b15b93a046035cabebf7542435e1997baef50d0a5f1b6  lib/validate-before-deploy.sh
 61c42f1a2ea25fcaebc46f8b66b28c4c44178f9b3917dce6a21141616460bfa2  diagnose-guix-build.sh
 f6c1207f91bce6538f2de25252655713b0fc78758998717f205038fe14d8fd2e  investigate-kernel-location.sh
 
