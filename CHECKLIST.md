@@ -506,7 +506,7 @@ cd ~/guix-customize
 
 *(For detailed completion history, see [archive/CHECKLIST_COMPLETED.md](archive/CHECKLIST_COMPLETED.md))*
 
-**Note:** Framework-dual postinstall testing should focus on GNOME configuration workflow. See [docs/POSTINSTALL_DEV.md](docs/POSTINSTALL_DEV.md) for testing and development instructions.
+**Note:** Framework-dual postinstall testing should focus on GNOME configuration workflow. See [archive/docs/POSTINSTALL_DEV.md](archive/docs/POSTINSTALL_DEV.md) for testing and development instructions.
 
 ---
 
@@ -527,7 +527,7 @@ cd ~/guix-customize
 
 **Conversion Status:**
 
-**✅ Converted Scripts (20 total in `tools/converted-scripts/`):**
+**✅ Converted Scripts (20 total in `archive/tools/converted-scripts/`):**
 
 **Lib Scripts (7):**
 1. `lib_bootstrap-installer.scm` (from `lib/bootstrap-installer.sh` - 267 lines)
@@ -562,8 +562,6 @@ cd ~/guix-customize
 4. ⏳ **Document** any issues found during testing
 
 **Documentation:**
-- **Getting Started**: [tools/README.md](tools/README.md) - Complete workflow and usage guide
-- **Detailed Plan**: [tools/BATCH_CONVERSION_PLAN.md](tools/BATCH_CONVERSION_PLAN.md) - Roadmap and enhancement plan
 - **Best Practices**: [docs/BATCH_CONVERSION_BEST_PRACTICES.md](docs/BATCH_CONVERSION_BEST_PRACTICES.md) - Pre-conversion preparation guide
 - **Deployment Guide**: [tools/DEPLOYMENT_CHECKLIST.md](tools/DEPLOYMENT_CHECKLIST.md) - Steps to deploy converted scripts
 
@@ -1571,44 +1569,6 @@ Provide a short on/off toggle doc section; default remains safe/unpinned.
 - User configurable via env var
 
 **Impact:** ⭐ Low - Most users don't need this
-
----
-
-#### 14. Script Directory Reorganization
-
-**Status:** ✅ Complete (v1.1.0)
-
-**Completed:**
-
-- ✅ Moved critical scripts to `lib/` subdirectory:
-  - `lib/verify-guix-install.sh`
-  - `lib/recovery-complete-install.sh`
-  - `lib/bootstrap-installer.sh`
-  - `lib/postinstall.sh` (already in lib/)
-- ✅ Kept development/repo scripts at top level:
-  - `update-manifest.sh`
-  - `run-tests.sh`
-- ✅ Updated bootstrap script internal paths
-- ✅ Updated SOURCE_MANIFEST.txt with new paths
-- ✅ Updated documentation references:
-  - README.md
-  - QUICKSTART.md
-  - docs/INSTALLATION_KNOWLEDGE.md
-  - postinstall/CHANNEL_MANAGEMENT.md
-- ✅ All tests pass after reorganization
-
-**Breaking changes (v1.1.0):**
-
-- GitHub download URLs changed to use `lib/bootstrap-installer.sh`
-- Users should update their bookmarks/documentation
-
-**Benefits achieved:**
-
-- Clear separation between Guix runtime scripts and development scripts
-- Consistent with `lib/common.go` pattern
-- Easier to understand repository structure
-
-**Impact:** ⭐ Low - Better organization with minimal disruption
 
 ---
 

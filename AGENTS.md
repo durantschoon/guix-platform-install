@@ -111,7 +111,8 @@ set and the reasoning.
 
 ```sh
 lib/validate-before-deploy.sh --verbose   # exit 0; "Failed:" must be 0
-./run-tests.sh                            # exit 0
+./run-tests.sh                            # exits 1 today; the only [FAIL] is "GIPS Scheme API tests
+                                          # failed" (guile-gcrypt missing), and it stops the run there
 ./update-manifest.sh                      # if it covers a file you changed
 ```
 

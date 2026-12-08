@@ -45,7 +45,6 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 
 **Supporting Docs:**
 - `docs/INSTALLATION_KNOWLEDGE.md` - Deep technical details (reference)
-- `docs/AUTOMATION_ANALYSIS.md` - Recovery script details
 - `postinstall/CHANNEL_MANAGEMENT.md` - Channel management (also useful for beginners)
 
 **Status:** ✅ Well-organized
@@ -78,7 +77,6 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - `docs/GNOME_LOGIN_TROUBLESHOOTING.md` - Desktop environment issues
 - `docs/CONSOLE_FONT_TIPS.md` - High-DPI display font configuration
 - `docs/DISABLE_RSYSLOG_MARK.md` - Disable rsyslog keepalive messages
-- `docs/AUTOMATION_ANALYSIS.md` - Recovery script automation details
 
 **Status:** ⚠️ Needs organization - currently scattered in docs/README.md under "Reference Documentation"
 
@@ -97,7 +95,6 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 **Core Developer Docs:**
 - `CLAUDE.md` - Development notes for AI assistants
 - `docs/TESTING.md` - Test suite documentation
-- `docs/POSTINSTALL_DEV.md` - Postinstall script development guide
 - `docs/STRUCTURE.md` - Repository structure and architecture
 - `CHECKLIST.md` - Development status and testing checklist
 
@@ -115,7 +112,6 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - `tools/README.md` - Batch conversion tools
 - `tools/DEPLOYMENT_CHECKLIST.md` - Deployment process
 - `tools/GENERALIZATION_PLAN.md` - Generalization strategy
-- `tools/BATCH_CONVERSION_PLAN.md` - Conversion planning
 
 **Status:** ⚠️ Needs organization - currently mentioned in docs/README.md under "For Developers" but not well-structured
 
@@ -199,7 +195,6 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - [Installation Knowledge - Platform Sections](INSTALLATION_KNOWLEDGE.md)
 
 ## Recovery and Automation
-- [Automation Analysis](AUTOMATION_ANALYSIS.md)
 ```
 
 ### 2. Create Path 5: Contributing Guide
@@ -223,7 +218,6 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - [Development Checklist](../CHECKLIST.md)
 
 ## Development Workflows
-- [Postinstall Script Development](POSTINSTALL_DEV.md)
 - [Guile Conversion Strategy](GUILE_CONVERSION.md)
 
 ## Code Patterns

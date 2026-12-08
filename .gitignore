@@ -33,7 +33,7 @@ tools/.magit-diff-backup/
 # Note: archive/batch/ contains timestamped archives of old batch files
 # These are tracked in git for reference but can be cleaned up if needed
 
-# Note: tools/converted-scripts/ IS tracked - these are the actual converted code
+# Note: archive/tools/converted-scripts/ IS tracked - these are the actual converted code
 # that we review, test, and potentially integrate into the codebase
 
 # Oracle: the SSH public key baked into the OCI image is per-user.

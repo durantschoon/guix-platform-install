@@ -264,7 +264,6 @@ guile_add_service() {
 - [GUILE_BEST_PRACTICES.md](GUILE_BEST_PRACTICES.md) - Design patterns and coding standards
 - [GUILE_GOTCHAS.md](GUILE_GOTCHAS.md) - Common mistakes (frequency-sorted)
 - [GUILE_CONVERSION.md](GUILE_CONVERSION.md) - Bash-to-Guile conversion strategy
-- [POSTINSTALL_DEV.md](POSTINSTALL_DEV.md) - Postinstall development workflow
 
 ---
 

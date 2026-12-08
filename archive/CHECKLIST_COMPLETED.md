@@ -6,6 +6,46 @@ This archive contains all completed items from CHECKLIST.md, listed with newest 
 
 ---
 
+## Moved from CHECKLIST.md on 2026-12-07
+
+#### 14. Script Directory Reorganization
+
+**Status:** ✅ Complete (v1.1.0)
+
+**Completed:**
+
+- ✅ Moved critical scripts to `lib/` subdirectory:
+  - `lib/verify-guix-install.sh`
+  - `lib/recovery-complete-install.sh`
+  - `lib/bootstrap-installer.sh`
+  - `lib/postinstall.sh` (already in lib/)
+- ✅ Kept development/repo scripts at top level:
+  - `update-manifest.sh`
+  - `run-tests.sh`
+- ✅ Updated bootstrap script internal paths
+- ✅ Updated SOURCE_MANIFEST.txt with new paths
+- ✅ Updated documentation references:
+  - README.md
+  - QUICKSTART.md
+  - docs/INSTALLATION_KNOWLEDGE.md
+  - postinstall/CHANNEL_MANAGEMENT.md
+- ✅ All tests pass after reorganization
+
+**Breaking changes (v1.1.0):**
+
+- GitHub download URLs changed to use `lib/bootstrap-installer.sh`
+- Users should update their bookmarks/documentation
+
+**Benefits achieved:**
+
+- Clear separation between Guix runtime scripts and development scripts
+- Consistent with `lib/common.go` pattern
+- Easier to understand repository structure
+
+**Impact:** ⭐ Low - Better organization with minimal disruption
+
+---
+
 ## 2026-08-03
 
 - ✅ **Postinstall Desktop Switch Fixed (2026-08-03)**: `add_desktop` used to `sed` `%base-services` → `%desktop-services` and stop. `%desktop-services` is a **superset**, so the network-manager/wpa-supplicant/dbus/polkit/ntp that a minimal config lists explicitly then existed twice — verified against a real framework-dual config, the build fails with `more than one target service of type 'dbus'`. Worse, the old warning told you to delete the explicit NetworkManager, which would silently take its DNS block with it. Replaced with `guile-config-helper.scm switch-to-desktop`, which works on parsed S-expressions: it switches the base, drops services the new base provides, and rewrites any that carried a configuration record into `modify-services` clauses with `(inherit config)`. Guarded by Test 6 in `postinstall/tests/run-guile-tests.sh`, confirmed to fail against the old sed-only output.

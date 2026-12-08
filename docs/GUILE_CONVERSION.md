@@ -177,15 +177,15 @@ Measured with `git ls-files` and `wc -l` on 2026-12-07.
 ## Current State
 
 There is no conversion work in progress. The tree holds no bash version of
-any script in the table above. `tools/converted-scripts/` still holds the
+any script in the table above. `archive/tools/converted-scripts/` still holds the
 batch-generated postinstall copies (`postinstall_*.scm`, `postinstall/...`)
 and `update-manifest.scm`; the deployed versions are the files in the table,
 not those copies.
 
 **Analysis documents** (written while the recipes were being deployed):
-- `docs/CONVERTED_SCRIPTS_ANALYSIS.md` - Analysis of the converted scripts, risk levels, approaches
-- `docs/SCRIPT_REVIEW_add-fonts.md` - Review of the add-fonts conversion
-- `docs/TESTING_RESULTS.md` - Test results and issues found
+- `archive/docs/CONVERTED_SCRIPTS_ANALYSIS.md` - Analysis of the converted scripts, risk levels, approaches
+- `archive/docs/SCRIPT_REVIEW_add-fonts.md` - Review of the add-fonts conversion
+- `archive/docs/TESTING_RESULTS.md` - Test results and issues found
 
 **Test Infrastructure**:
 - `test/test-recipe-script.sh` - Automated test runner for recipe scripts

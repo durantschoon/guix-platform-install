@@ -70,12 +70,6 @@ guix-platform-install/
 
 ### Postinstall Script Development
 
-- **[Postinstall Script Development](POSTINSTALL_DEV.md)** - Developing customization scripts
-  - User installation workflow
-  - Developer workflow
-  - Guile helper functions
-  - Testing postinstall scripts
-
 **Key Principle:** Use Guile for all config.scm manipulation to ensure proper S-expression parsing.
 
 **Example:**
@@ -169,12 +163,6 @@ go test ./lib/common_test.go
 ./test-docker.sh clean
 ```
 
-**Guile Script Testing:**
-```bash
-# Test converted Guile scripts
-find tools/converted-scripts -name "test-*.scm" -exec guile --no-auto-compile -s {} \;
-```
-
 See [Testing Guide](TESTING.md) for complete details.
 
 ---
@@ -258,7 +246,6 @@ See [Testing Guide](TESTING.md) for complete details.
 
 - **[Deployment Checklist](../tools/DEPLOYMENT_CHECKLIST.md)** - Deployment process
 - **[Generalization Plan](../tools/GENERALIZATION_PLAN.md)** - Generalization strategy
-- **[Batch Conversion Plan](../tools/BATCH_CONVERSION_PLAN.md)** - Conversion planning
 
 ---
 
@@ -359,7 +346,6 @@ lib/validate-before-deploy.sh --verbose
 
 - [Repository Structure](STRUCTURE.md) - Complete architecture overview
 - [Testing Guide](TESTING.md) - Test suite details
-- [Postinstall Development](POSTINSTALL_DEV.md) - Postinstall script workflow
 - [Guile Best Practices](GUILE_BEST_PRACTICES.md) - Code patterns
 - [CLAUDE.md](../CLAUDE.md) - AI assistant development notes
 

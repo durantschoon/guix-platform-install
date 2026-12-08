@@ -52,7 +52,6 @@
 - **[Installation Knowledge](INSTALLATION_KNOWLEDGE.md)** - Deep technical details
 - **[Troubleshooting Guide](TROUBLESHOOTING.md)** - Common issues and solutions
 - **[Verification Guide](VERIFICATION.md)** - Verify installation integrity
-- **[Automation Analysis](AUTOMATION_ANALYSIS.md)** - Recovery script details
 
 ### Post-Install Customization
 - **[Customization Guide](../postinstall/CUSTOMIZATION.md)** - Adding features after install
@@ -95,7 +94,6 @@
 1. [Seasoned Guix User Guide](GUIDE_SEASONED_GUIX.md)
 2. [Installation Knowledge](INSTALLATION_KNOWLEDGE.md) - Sections: Nonguix channels, Kernel/initrd workaround
 3. [GNOME Login Troubleshooting](GNOME_LOGIN_TROUBLESHOOTING.md) - If needed
-4. [Automation Analysis](AUTOMATION_ANALYSIS.md) - Understanding recovery scripts
 
 ### Path 3: Dual-Boot Setup (Framework 13 + Pop!_OS)
 1. [Dual-Boot Guide](GUIDE_DUAL_BOOT.md)
@@ -109,7 +107,6 @@
 
 - **[Repository Structure](STRUCTURE.md)** - Codebase organization
 - **[Testing Guide](TESTING.md)** - Test suite documentation
-- **[Postinstall Development](POSTINSTALL_DEV.md)** - Postinstall script development
 - **[Guile Best Practices](GUILE_BEST_PRACTICES.md)** - Scheme/Guile patterns
 - **[Guile Gotchas](GUILE_GOTCHAS.md)** - Common pitfalls
 - **[Guile Knowledge](GUILE_KNOWLEDGE.md)** - Quick reference

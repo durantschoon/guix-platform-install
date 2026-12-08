@@ -146,10 +146,21 @@ When creating new diagnostic, utility, or post-install scripts:
 - Network diagnostics and fixes
 - Any script that interacts with Guix-specific tools
 
-**Use Bash (`.sh`) only for:**
-- Bootstrap scripts that run before Guix is available
-- Scripts that must run on non-Guix systems
-- When explicitly required for compatibility
+**Bash (`.sh`) is used now only for:**
+- The bootstrap forwarder `lib/bootstrap-installer.sh`, kept until v1.0 so the
+  documented `curl ... | bash` URL keeps working. It only downloads
+  `lib/bootstrap-installer.scm` and runs it with Guile; the install logic is Guile.
+- Scripts that must run on non-Guix hosts: developer tooling and test runners
+  (`run-tests.sh`, `update-manifest.sh`, `lib/validate-before-deploy.sh`,
+  `test-docker.sh`, the `run-guile-tests.sh` runners, `tools/*` batch tools,
+  `oracle/scripts/macos/*`).
+- Bash on Guix that has not been ported yet: `lib/enforce-guix-filesystem-invariants.sh`,
+  `diagnose-guix-build.sh`, `investigate-kernel-location.sh`,
+  `tools/diagnose-boot-files.sh`, `tools/check-kernel-modules.sh`,
+  `gips/scripts/benchmark-sync.sh`, and the empty `fix_guix_cursor.sh`.
+  Port one when you next change it; do not add to this list.
+
+New scripts that run on the ISO or on an installed Guix system are Guile.
 
 **Use Go (`.go`) for:**
 - Installation steps that need compiled binaries
@@ -217,7 +228,10 @@ This applies to:
 
 **Why `/run/current-system/profile/bin/bash` is required:**
 - The Guix ISO has bash at this specific path
-- `#!/usr/bin/env bash` may not work reliably on the ISO
+- `#!/usr/bin/env bash` is unmeasured on the ISO. On an installed system
+  `/usr/bin/env` exists: `special-files-service-type`, which is in
+  `%base-services`, installs it (see the shebang check in
+  `lib/validate-before-deploy.sh`, which warns on it rather than failing)
 - `#!/bin/bash` does not exist (Guix doesn't use FHS)
 
 **For postinstall scripts** (run after booting into installed Guix):
@@ -500,22 +514,31 @@ git commit -m "Your commit message"
 
 **IMPORTANT:** Do NOT skip step 1. Validation catches expensive issues before they reach remote machines.
 
-**Files that require manifest update:**
+**Which files require a manifest update:** run `./update-manifest.sh` after
+changing any file it hashes. The script is the list; do not keep a copy of it
+here. Read from the script, it hashes now:
 
-- `lib/bootstrap-installer.sh`
-- `run-remote-steps.go`
-- Any file in `**/install/*.go`
-- Any file in `**/install/*.sh`
-- Any new test files (`*_test.go`)
+- every `*.go` file outside `vendor/`, `.git/` and `.claude/` (tests included)
+- `lib/bootstrap-installer.sh`, `lib/bootstrap-installer.scm`,
+  `lib/clean-install.scm`, `lib/verify-guix-install.scm`
+- if present: `lib/fix-iso-artifacts.scm`, `lib/recover-filesystem-invariants.sh`,
+  `lib/guile-config-helper.scm`, `lib/bootstrap-postinstall.scm`,
+  `lib/fix-network.scm`, `lib/finish-installation.scm`, `postinstall/lib.scm`,
+  `lib/validate-before-deploy.sh`, `diagnose-guix-build.sh`,
+  `investigate-kernel-location.sh`, `tools/serve-logs.scm`
+- `*/postinstall/customize` and `*/postinstall/customize.scm`
+- every `*.scm` under `postinstall/recipes/` and `oracle/`, and every `*.sh`
+  under `oracle/scripts/`
 
-**Why:** The manifest contains SHA256 checksums of all source files. Users verify this manifest hash to ensure GitHub's CDN has the latest version. If you don't update it, users will get checksum mismatches when they try to install.
+If unsure, run it and check `git diff SOURCE_MANIFEST.txt`.
+
+**Why:** Users verify the manifest hash to ensure GitHub's CDN has the latest version, and the bootstrap checks downloaded files against it. If you don't update it, users will get checksum mismatches when they try to install.
 
 **The update-manifest.sh script:**
 
-- Generates checksums for all Go source files and bootstrap script
-- Writes them to `SOURCE_MANIFEST.txt`
+- Writes the SHA256 of each file above to `SOURCE_MANIFEST.txt`
 - Displays the manifest hash for documentation/verification
-- Only changes when actual source files change (no timestamp)
+- Only changes when a hashed file changes (no timestamp)
 
 ## Repository Conventions
 

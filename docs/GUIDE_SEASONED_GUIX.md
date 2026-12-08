@@ -429,7 +429,7 @@ export CHANNELS_PATH="/path/to/wingolog-channels.scm"
 ./lib/enforce-guix-filesystem-invariants.sh
 ```
 
-See [AUTOMATION_ANALYSIS.md](AUTOMATION_ANALYSIS.md) for complete details.
+See [AUTOMATION_ANALYSIS.md](../archive/docs/AUTOMATION_ANALYSIS.md) for complete details.
 
 ---
 
@@ -614,7 +614,6 @@ alias gt='guix time-machine'
 
 - [Installation Knowledge](INSTALLATION_KNOWLEDGE.md) - Deep technical details
 - [Channel Management](../postinstall/CHANNEL_MANAGEMENT.md) - Complete channel guide
-- [Automation Analysis](AUTOMATION_ANALYSIS.md) - Recovery script details
 - [Guile Best Practices](GUILE_BEST_PRACTICES.md) - Scheme/Guile patterns
 - [Guile Gotchas](GUILE_GOTCHAS.md) - Common pitfalls
 

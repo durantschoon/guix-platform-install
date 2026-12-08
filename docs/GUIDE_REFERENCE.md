@@ -96,13 +96,6 @@ See [Installation Knowledge](INSTALLATION_KNOWLEDGE.md) for platform-specific se
 
 ### Recovery Scripts
 
-- **[Automation Analysis](AUTOMATION_ANALYSIS.md)** - Recovery script details
-  - What can be automated vs manual
-  - resolv.conf handling
-  - PATH setup for chroot
-  - Custom channels support
-  - Usage examples with CHANNELS_PATH
-
 **Key Topics:**
 - Filesystem invariant setup
 - Chroot operations
@@ -217,7 +210,6 @@ cat ~/.config/guix/channels.scm
 
 - [Installation Knowledge](INSTALLATION_KNOWLEDGE.md) - Most comprehensive reference
 - [Troubleshooting Guide](TROUBLESHOOTING.md) - Common issues
-- [Automation Analysis](AUTOMATION_ANALYSIS.md) - Recovery automation
 - [Platform READMEs](../README.md#quick-navigation) - Platform-specific details
 
 ---
