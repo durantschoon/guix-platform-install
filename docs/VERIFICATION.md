@@ -10,27 +10,31 @@ This script verifies that all critical components of a Guix installation are pre
 
 ## What It Checks
 
+Each check prints one line tagged `[OK]`, `[WARN]`, `[ERROR]` or `[INFO]`
+(ASCII, so the ISO console can show it).
+
 ### Critical Boot Files
-- ✅ Kernel (`/boot/vmlinuz-*`) - with file size
-- ✅ Initrd (`/boot/initrd-*`) - with file size
-- ✅ GRUB config (`/boot/grub/grub.cfg`)
-- ✅ GRUB EFI binary (`/boot/efi/EFI/Guix/grubx64.efi`)
+- Kernel (`/boot/vmlinuz-*`) - with file size
+- Initrd (`/boot/initrd-*`) - with file size
+- GRUB config (`/boot/grub/grub.cfg`)
+- GRUB EFI binary and config (`/boot/efi/EFI/Guix/`)
 
 ### System Configuration
-- ✅ Config file exists (`/etc/config.scm`)
-- ✅ Parses hostname and timezone
-- ⚠️ Warns about problematic kernel parameters
+- Nonguix channel file for the platform (expected for framework and framework-dual, not for cloudzy)
+- Config file exists (`/etc/config.scm`)
+- Parses hostname and timezone
+- `[WARN]` on problematic kernel parameters and VFS mount flags
 
 ### User Accounts
-- ✅ Password file exists
-- ✅ Lists regular user accounts
-- ✅ Checks home directories exist
-- ⚠️ Warns if no regular users found
+- Password file exists
+- Lists the Guix users: a home under `/home/` and a login shell (not `nologin` or `false`)
+- Checks home directories exist
+- `[WARN]` if no such user is found
 
 ### Storage
-- ✅ GNU store populated (should have >100 items)
-- ✅ Filesystem labels (GUIX_ROOT, EFI)
-- ✅ Available disk space
+- GNU store populated (should have >100 items)
+- Filesystem labels (GUIX_ROOT, EFI)
+- Available disk space
 
 ## Usage
 
@@ -43,10 +47,9 @@ This script verifies that all critical components of a Guix installation are pre
 # For maximum verbosity (shows debug output):
 VERBOSE=1 /root/verify-guix-install.scm
 
-# Should show:
-# ========================================
-#   INSTALLATION VERIFIED SUCCESSFULLY!
-# ========================================
+# Should end with:
+# [OK] ALL CHECKS PASSED
+# (or [WARN] PASSED WITH WARNINGS; review the warnings)
 ```
 
 **If verification fails:**
@@ -72,8 +75,8 @@ VERBOSE=1 sudo /usr/local/bin/verify-guix-install
 
 ## Exit Codes
 
-- `0` - All checks passed (may have warnings)
-- `1` - Critical errors found (do not reboot)
+- `0` - All checks passed (`[OK] ALL CHECKS PASSED`) or passed with warnings (`[WARN] PASSED WITH WARNINGS`)
+- `1` - Critical errors found (`[ERROR] VERIFICATION FAILED`; do not reboot)
 
 ## Output Examples
 
@@ -85,31 +88,34 @@ VERBOSE=1 sudo /usr/local/bin/verify-guix-install
 ==========================================
 
 Context: Guix ISO (checking /mnt)
+Platform: framework-dual
 Checking: /mnt
 
 === Critical Boot Files ===
 
-[OK] Kernel: vmlinuz-6.6.8 (9.8 MB)
-[OK] Initrd: initrd-6.6.8 (52.3 MB)
-[OK] GRUB config: /boot/grub/grub.cfg
+[OK] Kernel: vmlinuz-6.6.16-gnu (9.8 MB)
+[OK] Initrd: initrd-6.6.16-gnu (52.3 MB)
+[OK] GRUB config: /boot/grub/grub.cfg (0.1 MB)
 
 === EFI Boot Files ===
 
-[OK] EFI partition mounted at /boot/efi
+[OK] EFI partition mounted at /mnt/boot/efi
 [OK] GRUB EFI binary (Guix): /boot/efi/EFI/Guix/grubx64.efi (2.1 MB)
+[OK] GRUB EFI config: /boot/efi/EFI/Guix/grub.cfg (0.1 MB)
 
 === System Configuration ===
 
-[OK] System configuration: /etc/config.scm
+[OK] Nonguix channel configured: /mnt/root/channels.scm
+[OK] System configuration: /etc/config.scm (0.1 MB)
 [INFO]   Hostname: framework-guix
 [INFO]   Timezone: America/New_York
-[INFO]   Kernel args: (kernel-arguments '("quiet"))
+[INFO]   Kernel args:   (kernel-arguments (cons* "quiet" %default-kernel-arguments))
 
 === User Accounts ===
 
-[OK] Password file exists
-[OK]   User: durant
-[INFO]     Home: /home/durant exists
+[OK] Password file exists: /mnt/etc/passwd
+[OK]   User: alice
+[INFO]     Home: /home/alice exists
 
 === GNU Store ===
 
@@ -142,13 +148,14 @@ System should be ready to boot.
 ==========================================
 
 Context: Guix ISO (checking /mnt)
+Platform: cloudzy
 Checking: /mnt
 
 === Critical Boot Files ===
 
-[ERROR] Kernel NOT FOUND: /boot/vmlinuz-* (CRITICAL)
-[ERROR] Initrd NOT FOUND: /boot/initrd-* (CRITICAL)
-[OK] GRUB config: /boot/grub/grub.cfg
+[ERROR] Kernel NOT FOUND: /mnt/boot/vmlinuz-* (CRITICAL)
+[ERROR] Initrd NOT FOUND: /mnt/boot/initrd-* (CRITICAL)
+[OK] GRUB config: /boot/grub/grub.cfg (0.1 MB)
 
 ...
 
@@ -169,6 +176,7 @@ Common fixes:
   - Set user password: guix system chroot /mnt && passwd USERNAME
   - Check disk space: df -h /mnt
   - Review installation logs
+  - Platform: cloudzy (free software only - no nonguix channel needed)
 ```
 
 ## When to Use

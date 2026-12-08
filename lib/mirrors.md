@@ -75,7 +75,8 @@ the accepted values; it does not silently fall back to `global`.
 ## Manual Region Selection
 
 Set the region in the environment that launches the installer
-(`lib/bootstrap-installer.sh`, which builds and runs `run-remote-steps.go`):
+(`lib/bootstrap-installer.sh`, which runs `lib/bootstrap-installer.scm`, which
+builds and runs `run-remote-steps.go`):
 
 ```bash
 export GUIX_REGION="asia"

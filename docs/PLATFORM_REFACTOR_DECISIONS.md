@@ -227,6 +227,8 @@ the rename, verified by running the same checks on a pristine `main` worktree on
 - `lib/bootstrap-installer.sh` carries the same 9 Unicode characters on `main`.
   This one is a **real** finding against the repo's own ISO constraint, just an
   old one: it will display broken glyphs on the Guix ISO terminal.
+  (2026-12-07: `lib/bootstrap-installer.sh` is now an ASCII-only forwarder, and
+  it and `lib/bootstrap-installer.scm` pass the Unicode scan.)
 
 Do not treat a red validation run as blocking the rename. Do treat the Unicode
 finding as worth fixing on its own.
@@ -262,6 +264,7 @@ not merge.
       every published URL.
 - [ ] Fix the Unicode in `lib/bootstrap-installer.sh` (pre-existing; unrelated to
       the rename but cheap to clear while validation is being read)
+      (2026-12-07: resolved; the file is now an ASCII-only forwarder.)
 
 ### Step 2 — platform rename to profile slugs
 

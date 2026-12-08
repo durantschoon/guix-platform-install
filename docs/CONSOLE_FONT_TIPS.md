@@ -126,14 +126,14 @@ what the generated framework-dual config sets, and it needs no extra package.
 
 ## Console Font in the Customize Script
 
-`framework-dual/postinstall/customize` offers this as **option 6) Configure
+`framework-dual/postinstall/customize.scm` offers this as **option 6) Configure
 console font**. Against a framework-dual config it now reports "Console font
 already configured" and does nothing, which is correct — the font is set at
 install time.
 
 On platforms whose generated config does *not* mention
-`console-font-service-type`, be aware that `add_console_font`
-(`postinstall/lib.sh`) **appends** a new service rather than modifying the base
+`console-font-service-type`, be aware that `add-console-font`
+(`postinstall/lib.scm`) **appends** a new service rather than modifying the base
 one. If that config builds on `%base-services`, the result collides on
 `console-font-tty1`..`tty6` as described above.
 

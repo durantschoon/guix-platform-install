@@ -340,13 +340,13 @@ The customize tool provides a friendly menu for:
 
 After making changes, select `r` to reconfigure.
 
-**Bonus:** Shared recipes are also pre-installed in `~/guix-customize/recipes/`:
+**Bonus:** Shared recipes are also pre-installed in `~/guix-customize/postinstall/recipes/add/` (Guile; see `postinstall/LAYOUT.md`):
 
-- `add-spacemacs.sh` - Install Spacemacs (Emacs with Vim keybindings)
-- `add-doom-emacs.sh` - Install Doom Emacs (modern, fast Emacs framework)
-- `add-vanilla-emacs.sh` - Install vanilla Emacs with minimal configuration
-- `add-development.sh` - Install dev tools (git, vim, gcc, etc.)
-- `add-fonts.sh` - Install programming fonts
+- `spacemacs.scm` - Install Spacemacs (Emacs with Vim keybindings)
+- `doom/emacs.scm` - Install Doom Emacs (modern, fast Emacs framework)
+- `vanilla/emacs.scm` - Install vanilla Emacs with minimal configuration
+- `development.scm` - Install dev tools (git, vim, gcc, etc.)
+- `fonts.scm` - Install programming fonts
 
 All Emacs recipes support importing your existing config from a Git repository! See `~/guix-customize/EMACS_IMPORT_GUIDE.md` for details.
 

@@ -53,7 +53,7 @@ framework-dual/
 │   └── *_test.go
 │
 └── postinstall/               # Post-boot phase: Laptop-specific customization
-    ├── customize              # Interactive tool for WiFi firmware, desktop, etc.
+    ├── customize.scm          # Interactive Guile tool for WiFi firmware, desktop, etc.
     └── tests/
 ```
 
@@ -91,7 +91,7 @@ These steps are invoked automatically by `run-remote-steps.go` via `lib/bootstra
 
 Located in `postinstall/` - Run after booting into installed minimal Guix system.
 
-**`customize`** - Interactive Framework 13 customization tool:
+**`customize.scm`** - Interactive Framework 13 customization tool (Guile), installed as `~/guix-customize/customize`:
 
 - Add WiFi/Bluetooth firmware (critical for Framework 13)
 - Add desktop environment (GNOME/Xfce/MATE/LXQt)
@@ -102,9 +102,10 @@ Located in `postinstall/` - Run after booting into installed minimal Guix system
 **Usage:**
 
 ```bash
-# After booting into minimal Guix system
-# Copy customize tool to system (via USB or another method)
-chmod +x ~/customize
+# After booting into minimal Guix system. The installer puts the menu in
+# ~/guix-customize (./customize links to customize.scm); see
+# postinstall/LAYOUT.md
+cd ~/guix-customize
 ./customize
 ```
 

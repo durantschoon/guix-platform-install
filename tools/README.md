@@ -122,6 +122,8 @@ Generating batch conversion requests...
 Generated 6 batch requests
 ```
 
+(2026-12-07: all six of these `.sh` files are deleted; their Guile versions are `postinstall/lib.scm` and `postinstall/recipes/add/`. On the current tree the generator finds the remaining Guix-target bash, such as `lib/fix-iso-artifacts.sh`.)
+
 **Note:** The script finds all `.sh` files that run on Guix OS, including:
 - `postinstall/recipes/*.sh` - Shared recipe scripts
 - `lib/*.sh` - Library scripts used during/after installation
@@ -364,14 +366,17 @@ This script:
 - Pages through all changes interactively with `less` (or outputs git diff format for magit)
 
 **Manual diff (alternative):**
+
+The original recipe `.sh` files are deleted; read them from git history (they
+were removed in `59be943`):
 ```bash
 # Visual diff
-diff postinstall/recipes/add-spacemacs.sh \
-     tools/converted-scripts/postinstall/recipes/add-spacemacs.scm
+git show 59be943^:postinstall/recipes/add-spacemacs.sh | \
+  diff - tools/converted-scripts/postinstall/recipes/add/spacemacs.scm
 
 # Side-by-side
-diff -y postinstall/recipes/add-spacemacs.sh \
-        tools/converted-scripts/postinstall/recipes/add-spacemacs.scm
+git show 59be943^:postinstall/recipes/add-spacemacs.sh | \
+  diff -y - tools/converted-scripts/postinstall/recipes/add/spacemacs.scm
 ```
 
 **Validate comment structure matching:**
@@ -547,8 +552,8 @@ To convert just specific scripts (not all), edit `generate-batch-conversion.sh`:
 ```bash
 # Replace the find command with specific files:
 for script in \
-  postinstall/recipes/add-spacemacs.sh \
-  lib/postinstall.sh \
+  lib/fix-iso-artifacts.sh \
+  lib/enforce-guix-filesystem-invariants.sh \
 ; do
   if [ -f "$script" ]; then
     # ... rest of loop
@@ -563,6 +568,8 @@ find . -path "*/postinstall/recipes/*.sh" -type f | while read -r script; do
   # ... rest of loop
 done
 ```
+
+(2026-12-07: no `postinstall/recipes/*.sh` remain, so this filter finds nothing; the recipes are Guile under `postinstall/recipes/add/`.)
 
 ## Documentation Used
 

@@ -28,9 +28,12 @@ The Guix ISO terminal has limited Unicode support and will display broken charac
 
 **Affected files:**
 
-- `lib/bootstrap-installer.sh` - Runs on Guix ISO
+- `lib/bootstrap-installer.sh` and `lib/bootstrap-installer.scm` - Run on Guix ISO
 - `run-remote-steps.go` - Runs on Guix ISO (compiled and executed during install)
 - Any `**/install/*.sh` or `**/install/*.go` files
+- The Guile scripts the bootstrap copies to `/root` and runs on the ISO
+  (`critical-scripts` in `lib/bootstrap-installer.scm`):
+  `lib/clean-install.scm`, `lib/verify-guix-install.scm`, `tools/serve-logs.scm`
 
 **Use instead:**
 
@@ -73,7 +76,9 @@ emitting: `lsblkTreePrefixCutset` in
 `framework-dual/install/01-partition-check.go`.
 
 **Scope of the check:** `lib/validate-before-deploy.sh` scans
-`lib/bootstrap-installer.sh`, `run-remote-steps.go`, and every `install/*.sh` *and*
+`lib/bootstrap-installer.sh`, `lib/bootstrap-installer.scm`, the three
+`critical-scripts` (`lib/clean-install.scm`, `lib/verify-guix-install.scm`,
+`tools/serve-logs.scm`), `run-remote-steps.go`, and every `install/*.sh` *and*
 `install/*.go`. The `.go` half is the part that matters — the install
 directories contain no `.sh` files at all, so a `.sh`-only glob silently
 scanned one file for years. If you add a platform directory, confirm the
@@ -158,15 +163,16 @@ When creating new diagnostic, utility, or post-install scripts:
 
 **Example:**
 - `lib/fix-network.scm` - Network diagnostics (Guile, runs on Guix system)
-- `lib/bootstrap-installer.sh` - Bootstrap (Bash, runs before Guix available)
+- `run-tests.sh` - Test runner (Bash, workstation tooling that also runs on non-Guix hosts)
 - `lib/common.go` - Installation logic (Go, needs compilation and state management)
 
 ## Architecture
 
 ### Installation Flow
 
-1. User downloads `lib/bootstrap-installer.sh` from GitHub
-2. Bootstrap script:
+1. User runs `lib/bootstrap-installer.sh` from GitHub (`curl ... | bash`); this
+   bash forwarder downloads `lib/bootstrap-installer.scm` and runs it with Guile
+2. Bootstrap (`lib/bootstrap-installer.scm`):
    - Downloads repository tarball
    - Verifies checksums against `SOURCE_MANIFEST.txt`
    - Asks user to verify manifest hash
@@ -194,7 +200,7 @@ All installation state is managed through a shared `State` struct (in `framework
 
 ## Bash Shebang Paths
 
-**CRITICAL:** All scripts that run on Guix ISO MUST use this shebang:
+**CRITICAL:** All bash scripts that run on Guix ISO MUST use this shebang:
 
 ```bash
 #!/run/current-system/profile/bin/bash
@@ -203,7 +209,7 @@ All installation state is managed through a shared `State` struct (in `framework
 **DO NOT use `#!/usr/bin/env bash` or `#!/bin/bash` for critical Guix target scripts** (developer tooling that runs on non-Guix hosts may use `#!/usr/bin/env bash`; see `AGENTS.md`).
 
 This applies to:
-- All scripts in `lib/` that run on ISO (`lib/bootstrap-installer.sh`, `lib/clean-install.sh`, `lib/verify-guix-install.sh`, `lib/recovery-complete-install.sh`)
+- The bash that remains in `lib/` and runs on the ISO (`lib/bootstrap-installer.sh`, the forwarder; `lib/fix-iso-artifacts.sh`; `lib/enforce-guix-filesystem-invariants.sh`)
 - All scripts in `**/install/*.sh` directories
 - Any script that needs to execute on the Guix ISO
 
@@ -220,10 +226,37 @@ Use the same path for consistency and reliability.
 
 **Examples:**
 - `lib/bootstrap-installer.sh`: `#!/run/current-system/profile/bin/bash`
-- `lib/clean-install.sh`: `#!/run/current-system/profile/bin/bash`
-- `lib/verify-guix-install.sh`: `#!/run/current-system/profile/bin/bash`
-- `lib/recovery-complete-install.sh`: `#!/run/current-system/profile/bin/bash`
-- All postinstall/customize scripts: `#!/run/current-system/profile/bin/bash`
+- `lib/fix-iso-artifacts.sh`: `#!/run/current-system/profile/bin/bash`
+- `lib/enforce-guix-filesystem-invariants.sh`: `#!/run/current-system/profile/bin/bash`
+- `diagnose-guix-build.sh`: `#!/run/current-system/profile/bin/bash`
+
+### Guile shebang
+
+New `.scm` files that run on Guix (the ISO or an installed system), and files
+converted from bash, use this three-line shebang and are committed with mode
+100755 (`git update-index --chmod=+x` if the filesystem does not keep the bit):
+
+```scheme
+#!/run/current-system/profile/bin/guile \
+--no-auto-compile -s
+!#
+```
+
+The kernel passes only the first line; the trailing `\` tells Guile to read
+its arguments from the second line (`--no-auto-compile -s`: run the file as a
+script without compiling it). `!#` closes the block comment the `#!` opened.
+
+Older `.scm` files still use other forms, such as `#!/usr/bin/env guile`,
+`#!/usr/bin/env -S guile ...`, or mode 100644; `tools/serve-logs.scm` is one.
+The list is in the Bash Reduction "Status (2026-12-07)" block of `CHECKLIST.md`.
+
+**Examples:**
+- `lib/bootstrap-installer.scm`, `lib/clean-install.scm`,
+  `lib/verify-guix-install.scm`, `lib/verify-postinstall.scm`,
+  `lib/channel-utils.scm`
+- The four `*/postinstall/customize.scm` menus, `postinstall/lib.scm`, and
+  recipes such as `postinstall/recipes/add/development.scm`
+- `raspberry-pi/postinstall/templates/setup-config.scm`
 
 ## Common Pitfalls
 

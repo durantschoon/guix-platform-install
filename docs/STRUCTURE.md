@@ -24,8 +24,9 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 │   └── README.md
 │
 ├── raspberry-pi/               # Raspberry Pi 3/4/5 (ARM64, image-based)
-│   ├── install/                # Image-based setup (`setup-config.scm`, templates)
-│   ├── postinstall/            # Post-boot phase: Guile customize menu (`customize.scm`)
+│   ├── install/                # Image-based setup notes (`README.md`)
+│   ├── postinstall/            # Post-boot phase: Guile customize menu (`customize.scm`),
+│   │                           #   `templates/` (`setup-config.scm`, `config-pi*.txt`)
 │   ├── CHANGELOG.md
 │   └── README.md
 │
@@ -47,12 +48,22 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 │
 ├── lib/                        # Shared installation libraries (Go + Guile + bootstrap)
 │   ├── common.go               # Shared Go functions + `common_test.go`, `colors.go`
-│   ├── bootstrap-installer.scm # Guile bootstrap installer (with `bootstrap-installer.sh` forwarder)
+│   ├── check-kernel-modules.go # Initrd module filtering (Go)
+│   ├── mirrors.go              # Regional mirror selection (Go) + `mirrors_test.go`
+│   ├── bootstrap-installer.sh  # Bash forwarder: downloads and runs `bootstrap-installer.scm`
+│   ├── bootstrap-installer.scm # Guile bootstrap installer
+│   ├── bootstrap-postinstall.scm # Downloads the customize tools on an installed system (Guile)
 │   ├── channel-utils.scm       # Channel management utilities (Guile)
-│   ├── clean-install.scm       # Clean installation preparation (Guile)
+│   ├── clean-install.scm       # Clean installation preparation (Guile, copied to /root on the ISO)
+│   ├── verify-guix-install.scm # Installation verification (Guile, copied to /root on the ISO)
 │   ├── verify-postinstall.scm  # Post-install verification (Guile)
+│   ├── finish-installation.scm # Final checks before reboot after install (Guile)
+│   ├── fix-network.scm         # Network fixes on an installed system (Guile)
 │   ├── guile-config-helper.scm # Declarative config helper (Guile)
+│   ├── fix-iso-artifacts.sh    # One-time ISO artifact fixes (bash)
+│   ├── enforce-guix-filesystem-invariants.sh # Filesystem recovery (bash)
 │   ├── validate-before-deploy.sh # Pre-deployment validation gate
+│   ├── tests/                  # Guile test suites for the lib/ tools
 │   ├── mirrors.md              # Mirror configuration documentation
 │   └── channel-templates/      # Pre-configured channel templates (`*.scm`)
 │
@@ -61,7 +72,7 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 │   ├── oracle-download/        # Oracle image downloader
 │   ├── oracle-ssh/             # Oracle SSH helper
 │   ├── oracle-wizard/          # Interactive Oracle setup wizard
-│   └── recovery/               # Go recovery tool
+│   └── recovery/               # Go recovery tool, built to /root/recovery-complete-install
 │
 ├── internal/                   # Internal Go packages
 │   └── sshwait/                # SSH readiness poller
@@ -88,7 +99,8 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 │   ├── TROUBLESHOOTING.md      # Common issues and solutions
 │   └── VERIFICATION.md         # Installation verification guide
 │
-├── tools/                      # Developer and batch-conversion utilities
+├── tools/                      # Developer and batch-conversion utilities; `serve-logs.scm`
+│                               #   (copied to /root on the ISO, serves logs over HTTP)
 ├── web/                        # Static presentation walkthrough site
 ├── archive/                    # Completed checklists and historical records
 ├── Makefile                    # Stable entry points (`make help`, `make test`, `make check`, `make oracle-*`, `make gips-*`)
@@ -131,7 +143,7 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 **Purpose:** Add features specific to platform needs
 **Tools:**
 - Interactive: `./customize` menu
-- Modular: `recipes/add-*.sh` scripts
+- Modular: `postinstall/recipes/add/*.scm` recipes
 - Templates: Pre-configured `templates/*.scm` files
 
 ---
@@ -305,8 +317,8 @@ To add a new platform (e.g., `new-platform/`):
 
 4. **Create platform-specific customize tool:**
    ```bash
-   new-platform/postinstall/customize        # Interactive customization menu
-   new-platform/postinstall/recipes/add-feature.sh
+   new-platform/postinstall/customize.scm    # Interactive Guile menu; loads postinstall/lib.scm
+   postinstall/recipes/add/feature.scm       # Shared recipe, if the feature is new
    ```
 
 5. **Update main installer:**
@@ -323,11 +335,13 @@ To add a new platform (e.g., `new-platform/`):
 
 ## Current Architecture
 
-**Language:** Go with bash helpers
-**Entry point:** `lib/bootstrap-installer.sh` → downloads, verifies, builds → `run-remote-steps.go`
+**Language:** Go installer, Guile bootstrap and tools, one bash forwarder
+**Entry point:** `lib/bootstrap-installer.sh` (forwarder) → `lib/bootstrap-installer.scm` → downloads, verifies, builds → `run-remote-steps.go`
 **Structure:**
 ```
-lib/bootstrap-installer.sh      # Downloads repo, verifies checksums
+lib/bootstrap-installer.sh      # Forwarder: downloads and runs the .scm
+    ↓
+lib/bootstrap-installer.scm     # Downloads repo, verifies checksums, builds the installer
     ↓
 run-remote-steps.go            # Builds from source, runs platform steps
     ↓

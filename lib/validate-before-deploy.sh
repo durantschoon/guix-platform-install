@@ -164,8 +164,12 @@ check_unicode() {
     local scanned=0
     local rc
 
-    # Scope comes from CLAUDE.md: bootstrap-installer.sh, run-remote-steps.go,
-    # and every install/*.sh or install/*.go. The .go half is the important
+    # Scope comes from CLAUDE.md: the bootstrap (bootstrap-installer.sh and
+    # bootstrap-installer.scm), run-remote-steps.go, every install/*.sh or
+    # install/*.go, and the Guile scripts the bootstrap copies to /root and
+    # runs on the ISO (critical-scripts in lib/bootstrap-installer.scm:
+    # lib/clean-install.scm, lib/verify-guix-install.scm,
+    # tools/serve-logs.scm). The .go half is the important
     # part -- the install directories contain no .sh files at all, so the
     # earlier .sh-only glob scanned exactly one file and then reported PASS
     # for the whole rule.
@@ -180,6 +184,8 @@ check_unicode() {
     # example: lsblkTreePrefixCutset in
     # framework-dual/install/01-partition-check.go.
     for script in lib/bootstrap-installer.sh lib/bootstrap-installer.scm \
+                  lib/clean-install.scm lib/verify-guix-install.scm \
+                  tools/serve-logs.scm \
                   run-remote-steps.go \
                   cloudzy/install/*.sh cloudzy/install/*.go \
                   framework*/install/*.sh framework*/install/*.go; do

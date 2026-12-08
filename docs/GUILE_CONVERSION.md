@@ -18,41 +18,41 @@ We're systematically converting all shell scripts that run on Guix systems to Gu
 - ✅ Created test framework in `lib/tests/`
 - ✅ Verified Guile integration with existing Go/shell tests
 
-### Phase 2: Postinstall Scripts (IN PROGRESS)
-Convert postinstall customization scripts to use Guile helper:
+### Phase 2: Postinstall Scripts (COMPLETED)
+The customize menus and their library are Guile on every platform:
 
-1. Update `framework-dual/postinstall/customize` to use Guile helper
-2. Create similar for other platforms
-3. Test GNOME, NetworkManager, SSH configurations
+- `cloudzy/postinstall/customize.scm`, `framework/postinstall/customize.scm`,
+  `framework-dual/postinstall/customize.scm`,
+  `raspberry-pi/postinstall/customize.scm`
+- `postinstall/lib.scm`, the shared library every menu loads
+- the recipes under `postinstall/recipes/add/` (`development.scm`, `fonts.scm`,
+  `spacemacs.scm`, `doom/emacs.scm`, `vanilla/emacs.scm`, `gips.scm`,
+  `personal-config.scm`, `personal-sync.scm`)
 
-### Phase 3: Critical Installation Scripts (PLANNED)
-Convert lib/*.sh scripts to Guile:
+There are no bash `customize` menus, no `postinstall/lib.sh` and no
+`postinstall/recipes/*.sh`.
 
-Priority order (by complexity and criticality):
+### Phase 3: Critical Installation Scripts (COMPLETED)
+Each `lib/*.sh` that ran on Guix has a replacement:
 
-1. **lib/postinstall.sh** (744B) - Simplest, good starting point
-   - Channel generation utilities
-   - Used by customize scripts
+| Retired bash | Replacement |
+|---|---|
+| `lib/postinstall.sh` | deleted; its channels generator is `channels-scm-text` in `postinstall/lib.scm` |
+| `lib/clean-install.sh` | `lib/clean-install.scm` |
+| `lib/verify-guix-install.sh` | `lib/verify-guix-install.scm` |
+| `lib/bootstrap-installer.sh` (logic) | `lib/bootstrap-installer.scm`; `lib/bootstrap-installer.sh` remains as a bash forwarder that downloads and runs it |
+| `lib/recovery-complete-install.sh` | deleted; the Go tool `cmd/recovery`, built to `/root/recovery-complete-install` during install |
+| `lib/channel-utils.sh` | `lib/channel-utils.scm` |
+| `lib/verify-postinstall.sh` | `lib/verify-postinstall.scm` |
+| `raspberry-pi/postinstall/templates/setup-config.sh` | `raspberry-pi/postinstall/templates/setup-config.scm` |
 
-2. **lib/clean-install.sh** (3.0K) - Medium complexity
-   - Clean installation wrapper
-   - Calls into Go installer
+Each replacement has a `<name>_purpose.txt` next to it recording what it
+ported from and where it deliberately differs.
 
-3. **lib/verify-guix-install.sh** (8.2K) - Complex verification
-   - Post-install verification
-   - System checks
-
-4. **lib/bootstrap-installer.sh** (7.6K) - Bootstrap logic
-   - Downloads and verifies repo
-   - Builds Go installer
-
-5. **lib/recovery-complete-install.sh** (13K) - Most complex
-   - Recovery scenarios
-   - Multiple installation paths
-
-6. **lib/channel-utils.sh** (6.8K) - Channel management
-   - Mirror selection
-   - Channel configuration
+**Remaining bash on Guix targets:** the bootstrap forwarder (to be retired
+before v1.0; see the "Before v1.0" block in `CHECKLIST.md`),
+`lib/fix-iso-artifacts.sh`, `lib/enforce-guix-filesystem-invariants.sh`,
+`diagnose-guix-build.sh` and `investigate-kernel-location.sh`.
 
 ### Phase 4: Integration and Testing
 - Update all platform READMEs
@@ -64,9 +64,14 @@ Priority order (by complexity and criticality):
 
 ### Shebang for Guile Scripts on Guix
 ```scheme
-#!/run/current-system/profile/bin/guile --no-auto-compile -s
+#!/run/current-system/profile/bin/guile \
+--no-auto-compile -s
 !#
 ```
+
+The kernel passes only the first line to Guile; the trailing `\` makes Guile
+read its options from the second line. Commit the file with mode 100755 (see
+"Bash Shebang Paths" in `CLAUDE.md`).
 
 ### Module Structure
 ```scheme
@@ -152,51 +157,39 @@ Each converted script must have:
 
 ## Status Tracking
 
-| Script | Lines | Status | Tests | Notes |
-|--------|-------|--------|-------|-------|
-| guile-config-helper.scm | 169 | ✅ Done | ✅ Passing | S-expression manipulation |
-| postinstall/recipes/*.scm | Various | 🔄 In Progress | ⏸️ Pending | Recipe scripts - fixing entry points and imports |
-| postinstall.sh | 31 | 🔄 Next | ⏸️ Pending | Channel utilities |
-| clean-install.sh | 134 | ⏸️ Planned | ⏸️ Pending | Installation wrapper |
-| verify-guix-install.sh | 305 | ⏸️ Planned | ⏸️ Pending | Verification checks |
-| bootstrap-installer.sh | 267 | ⏸️ Planned | ⏸️ Pending | Bootstrap logic |
-| recovery-complete-install.sh | 458 | ⏸️ Planned | ⏸️ Pending | Recovery flows |
-| channel-utils.sh | 235 | ⏸️ Planned | ⏸️ Pending | Channel/mirror selection |
+Measured with `git ls-files` and `wc -l` on 2026-12-07.
 
-## Current Work (Resume Here)
+| Script | Lines | Status | Tests |
+|--------|-------|--------|-------|
+| `lib/guile-config-helper.scm` | 774 | Done | `lib/tests/test-config-helper-*.scm` |
+| `lib/bootstrap-installer.scm` | 813 | Done (behind the `.sh` forwarder) | `lib/tests/test-bootstrap.scm` |
+| `lib/clean-install.scm` | 157 | Done | `lib/tests/test-guix-tools.scm` |
+| `lib/verify-guix-install.scm` | 713 | Done | `lib/tests/test-verify-guix-install.scm` |
+| `lib/verify-postinstall.scm` | 156 | Done | `lib/tests/test-guix-tools.scm` |
+| `lib/channel-utils.scm` | 307 | Done | `lib/tests/test-guix-tools.scm` |
+| `raspberry-pi/postinstall/templates/setup-config.scm` | 207 | Done | `lib/tests/test-guix-tools.scm` |
+| `postinstall/lib.scm` | 1006 | Done | `postinstall/tests/test-customize.scm` |
+| `*/postinstall/customize.scm` (4 platforms) | 104-273 | Done | `postinstall/tests/test-customize.scm` |
+| `postinstall/recipes/add/**/*.scm` | various | Done | `test/test-recipe-script.sh` (run by hand); `gips.scm` and `personal-sync.scm` also have `--self-test` |
+| `cmd/recovery/main.go` (Go, not Guile) | 759 | Replaces `lib/recovery-complete-install.sh` | `cmd/recovery/main_test.go` |
 
-**Active Work**: Postinstall recipe scripts (`.scm` files)
-- Fixing entry point logic: Using `batch-mode?` instead of `command-line` checks
-- Module imports: Fixing missing imports (ice-9 match, ice-9 pretty-print)
-- Code cleanup: Refactoring helper functions and improving structure
+## Current State
 
-**Files being worked on**:
-- `postinstall/recipes/add-development.scm` - Entry point fixes
-- `postinstall/recipes/add-doom-emacs.scm` - Entry point fixes
-- `postinstall/recipes/add-fonts.scm` - Module imports and code cleanup
-- `postinstall/recipes/add-spacemacs.scm` - Entry point fixes
-- `postinstall/recipes/add-vanilla-emacs.scm` - Entry point fixes
+There is no conversion work in progress. The tree holds no bash version of
+any script in the table above. `tools/converted-scripts/` still holds the
+batch-generated postinstall copies (`postinstall_*.scm`, `postinstall/...`)
+and `update-manifest.scm`; the deployed versions are the files in the table,
+not those copies.
 
-**Analysis Documents Created**:
-- `docs/CONVERTED_SCRIPTS_ANALYSIS.md` - Analysis of all converted scripts, risk levels, approaches
-- `docs/SCRIPT_REVIEW_add-fonts.md` - Detailed review of add-fonts.scm conversion
+**Analysis documents** (written while the recipes were being deployed):
+- `docs/CONVERTED_SCRIPTS_ANALYSIS.md` - Analysis of the converted scripts, risk levels, approaches
+- `docs/SCRIPT_REVIEW_add-fonts.md` - Review of the add-fonts conversion
 - `docs/TESTING_RESULTS.md` - Test results and issues found
 
 **Test Infrastructure**:
 - `test/test-recipe-script.sh` - Automated test runner for recipe scripts
 - `test/fixtures/postinstall-recipes/` - Test fixtures (minimal-config.scm, existing-packages-config.scm, has-fonts-config.scm)
-
-**Known Issues**:
-- Entry point logic was broken (using fragile command-line path checks)
-- Missing module imports in some scripts
-- Need to verify scripts execute correctly after fixes
-
-**Next steps when resuming**:
-1. Review entry point changes (batch-mode? vs command-line checks) - IN PROGRESS
-2. Verify module imports are correct - IN PROGRESS
-3. Test scripts execute correctly using test infrastructure
-4. Continue with remaining recipe scripts
-5. Review analysis documents for any other issues found
+- `./run-tests.sh` runs the Guile suites in `lib/tests/` and `postinstall/tests/`
 
 ## Migration Path
 
@@ -213,8 +206,6 @@ For each script:
 
 ## Notes
 
-- **Coexistence**: .sh and .scm versions will coexist during transition
-- **Testing**: Both versions tested until .scm proven stable
-- **Rollback**: Keep .sh versions until all platforms verified
+- **Coexistence**: none remains; each `.sh` was deleted once its `.scm` replaced it. Older versions are in git history.
 - **Knowledge Base**: See [GUILE_KNOWLEDGE.md](GUILE_KNOWLEDGE.md) for lessons learned and best practices
 - **Read First**: Review GUILE_KNOWLEDGE.md before starting any Guile development work

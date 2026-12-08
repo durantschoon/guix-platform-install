@@ -825,12 +825,12 @@ fi
 
 2. **Run full verification script:**
    ```bash
-   /root/verify-guix-install.sh
+   /root/verify-guix-install.scm
    ```
 
 3. **If verification fails, DO NOT REBOOT:**
    - Provide clear error messages
-   - Suggest running recovery script: `/root/recovery-complete-install.sh`
+   - Suggest running the recovery tool: `/root/recovery-complete-install`
    - Recovery script will:
      - Mount EFI if needed
      - Re-run `guix system init` if kernel/initrd missing
@@ -1538,9 +1538,9 @@ This needs further investigation to find the actual source and prevent it from c
 
 ## 🆘 Recovery Tool
 
-**New in 2024:** All installers now automatically build and install a comprehensive recovery tool at `/root/recovery-complete-install.sh` before running `guix system init`.
+All installers build and install a recovery tool at `/root/recovery-complete-install` before running `guix system init`.
 
-**Note:** The recovery tool is now a **Go binary** (not a bash script) that shares code with the main installer. This ensures the recovery tool and installer stay in sync and use the same logic for system initialization, kernel recovery, and verification.
+**Note:** The recovery tool is a **Go binary** (there is no bash version) that shares code with the main installer. This ensures the recovery tool and installer stay in sync and use the same logic for system initialization, kernel recovery, and verification.
 
 ### What the Recovery Script Does
 
@@ -1570,26 +1570,24 @@ Use the recovery script if:
 **From the Guix ISO (after a failed/incomplete installation):**
 
 ```bash
-# The recovery tool is already built and installed at /root/recovery-complete-install.sh
+# The recovery tool is already built and installed at /root/recovery-complete-install
 # (built during installation, before system init runs)
 
-# Run it (same as before - it's a binary, not a script)
-/root/recovery-complete-install.sh
+/root/recovery-complete-install
 ```
+
+Its prompts read from `/dev/tty`. With no terminal attached, a prompt counts
+as "no": the tool cancels and exits 1.
 
 **Note:** The recovery tool is a Go binary that's built during installation. If you need to rebuild it manually:
 
 ```bash
 # From the repository root (if you have the source):
-go build -o /root/recovery-complete-install.sh ./cmd/recovery
-chmod +x /root/recovery-complete-install.sh
-
-# Or download the bash fallback script (if Go build fails):
-cd /root
-wget https://raw.githubusercontent.com/durantschoon/guix-platform-install/main/lib/recovery-complete-install.sh
-chmod +x recovery-complete-install.sh
-./recovery-complete-install.sh
+go build -o /root/recovery-complete-install ./cmd/recovery
+chmod +x /root/recovery-complete-install
 ```
+
+There is no bash fallback: if the Go build fails, fix the build.
 
 ### Recovery Script Features
 
@@ -1616,7 +1614,7 @@ chmod +x recovery-complete-install.sh
 
 ```bash
 # This is your situation - run the recovery script
-/root/recovery-complete-install.sh
+/root/recovery-complete-install
 
 # It will detect missing kernel/initrd and re-run system init
 # Then complete all post-install steps
@@ -1626,7 +1624,7 @@ chmod +x recovery-complete-install.sh
 
 ```bash
 # Recovery script will detect this and only prompt for password
-/root/recovery-complete-install.sh
+/root/recovery-complete-install
 
 # Or set password manually:
 chroot /mnt /run/current-system/profile/bin/passwd username
@@ -1636,7 +1634,7 @@ chroot /mnt /run/current-system/profile/bin/passwd username
 
 ```bash
 # Recovery script detects installed system and skips to final steps
-/root/recovery-complete-install.sh
+/root/recovery-complete-install
 
 # Or download manually after first boot
 ```
@@ -1654,12 +1652,12 @@ The recovery script is **completely idempotent** - you can run it multiple times
 
 ### For Developers
 
-The recovery tool is built by `lib.WriteRecoveryScript()` which compiles `cmd/recovery/main.go` into a Go binary. The binary is installed to `/root/recovery-complete-install.sh` before `guix system init` runs, so it's always available even if the installer crashes.
+The recovery tool is built by `lib.WriteRecoveryScript()` which compiles `cmd/recovery/main.go` into a Go binary. The binary is installed to `/root/recovery-complete-install` before `guix system init` runs, so it's always available even if the installer crashes.
 
 **Architecture:**
 - The recovery tool (`cmd/recovery/main.go`) reuses functions from `lib/common.go`
 - This ensures recovery and installer share the same code and stay in sync
-- If Go build fails, the installer falls back to copying the bash script (`lib/recovery-complete-install.sh`)
+- There is no fallback: if the Go build fails, `WriteRecoveryScript()` prints the build output and returns an error, and the installer warns that no recovery tool was written
 
 ## 🔧 Comprehensive Filesystem Recovery Script
 
@@ -2496,7 +2494,7 @@ Keep code platform-specific when:
 
 ### Adding New Scripts to the Repository
 
-When you create a new shell script, determine if it's a **critical script** that should be:
+When you create a new script, determine if it's a **critical script** that should be:
 1. Tracked in the manifest (`SOURCE_MANIFEST.txt`)
 2. Copied to `/root/` by the bootstrap installer
 3. Verified during installation
@@ -2507,42 +2505,49 @@ When you create a new shell script, determine if it's a **critical script** that
 - Scripts that modify system state or prepare for installation
 
 **Examples of critical scripts:**
-- `lib/bootstrap-installer.sh` - Entry point for installation
-- `lib/clean-install.sh` - Prepares system for clean reinstall
-- `lib/verify-guix-install.sh` - Diagnostic tool for checking installation
-- `lib/recovery-complete-install.sh` - Recovery tool for completing partial installations
+- `lib/bootstrap-installer.sh` - Entry point for installation (a bash forwarder that downloads and runs `lib/bootstrap-installer.scm`)
+- `lib/clean-install.scm` - Prepares system for clean reinstall
+- `lib/verify-guix-install.scm` - Diagnostic tool for checking installation
+- `tools/serve-logs.scm` - Serves the install logs over HTTP
+
+The recovery tool is not a script: the installer builds `cmd/recovery` into
+`/root/recovery-complete-install` (see "Recovery Tool" above).
 
 **Steps to add a new critical script:**
 
-1. **Create the script** in the repository root (or appropriate subdirectory)
+1. **Create the script** in the repository (usually `lib/`). New
+   Guix-target scripts are Guile:
    ```bash
-   vim my-new-script.sh
-   chmod +x my-new-script.sh
+   vim lib/my-new-script.scm
+   chmod +x lib/my-new-script.scm
    ```
 
-   **CRITICAL**: Use the correct bash shebang for Guix ISO:
-   ```bash
-   #!/run/current-system/profile/bin/bash
+   **CRITICAL**: Use the Guile shebang for the Guix ISO:
+   ```scheme
+   #!/run/current-system/profile/bin/guile \
+   --no-auto-compile -s
+   !#
    ```
 
-   **Never use** `#!/usr/bin/env bash` or `#!/bin/bash` for critical scripts that run on the Guix ISO. The Guix ISO has bash at `/run/current-system/profile/bin/bash` and this path must be used for scripts to execute correctly.
+   **Never use** `#!/usr/bin/env` or an FHS path such as `/bin/bash` or `/usr/bin/guile` for critical scripts that run on the Guix ISO. The Guix ISO has its interpreters under `/run/current-system/profile/bin/`, and that path must be used for scripts to execute correctly.
 
 2. **Add to `update-manifest.sh`** in the "Critical Shell Scripts" section:
    ```bash
    # My new script (description)
-   hash=$(shasum -a 256 my-new-script.sh | awk '{print $1}')
-   echo "$hash  my-new-script.sh" >> "$MANIFEST_FILE"
+   hash=$(shasum -a 256 lib/my-new-script.scm | awk '{print $1}')
+   echo "$hash  lib/my-new-script.scm" >> "$MANIFEST_FILE"
    ```
 
-3. **Add to `lib/bootstrap-installer.sh`** CRITICAL_SCRIPTS array:
-   ```bash
-   CRITICAL_SCRIPTS=(
-       "lib/clean-install.sh"
-       "lib/verify-guix-install.sh"
-       "lib/recovery-complete-install.sh"
-       "lib/my-new-script.sh"  # <-- Add your script here
-   )
+3. **Add to `critical-scripts`** in `lib/bootstrap-installer.scm`:
+   ```scheme
+   (define critical-scripts
+     '("lib/clean-install.scm"
+       "lib/verify-guix-install.scm"
+       "tools/serve-logs.scm"
+       "lib/my-new-script.scm"))  ; <-- Add your script here
    ```
+
+   Also add it to the Unicode scan list in `lib/validate-before-deploy.sh`.
 
 4. **Update the manifest**:
    ```bash
@@ -2551,13 +2556,13 @@ When you create a new shell script, determine if it's a **critical script** that
 
 5. **Test the changes**:
    - Verify the script is in SOURCE_MANIFEST.txt
-   - Check that bootstrap-installer.sh copies it to /root/
+   - Check that bootstrap-installer.scm copies it to /root/
    - Confirm the manifest hash changed
 
 6. **Commit everything together**:
    ```bash
-   git add my-new-script.sh update-manifest.sh lib/bootstrap-installer.sh SOURCE_MANIFEST.txt
-   git commit -m "Add my-new-script.sh as critical script"
+   git add lib/my-new-script.scm update-manifest.sh lib/bootstrap-installer.scm lib/validate-before-deploy.sh SOURCE_MANIFEST.txt
+   git commit -m "Add my-new-script.scm as critical script"
    ```
 
 **Non-critical scripts** (like `update-manifest.sh` or `run-tests.sh`) are development tools that don't need to be in the manifest or copied to `/root/`. They stay in the repository for developers but aren't distributed to end users during installation.

@@ -171,11 +171,10 @@ lib/enforce-guix-filesystem-invariants.sh --skip-rebuild
 
 ## Integration with Installation Process
 
-The recovery script is written to both:
-- `/root/recovery-complete-install.sh` on the ISO
-- `/mnt/root/recovery-complete-install.sh` on the target system
+The installer builds the Go recovery tool (`cmd/recovery`) to
+`/root/recovery-complete-install` on the ISO, before `guix system init`.
 
-It's called automatically by:
+It's built automatically by:
 - [framework/install/04-system-init.go](../framework/install/04-system-init.go) (lines 106-115, 130-145, 148-167)
 - [framework-dual/install/04-system-init.go](../framework-dual/install/04-system-init.go) (lines 123-131, 133-148, 151-170)
 - [cloudzy/install/04-system-init.go](../cloudzy/install/04-system-init.go) (lines 106-115, 118-120, 130-145, 148-167)

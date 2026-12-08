@@ -1053,6 +1053,68 @@ the Tier 2 conversions → Tier 3 as each file is next touched.
 **Impact:** ⭐⭐ Medium — nothing is broken today; the cost is that the stated
 policy and the tree disagree, so each new script re-litigates the question.
 
+**Status (2026-12-07).** Measured with `git ls-files` on `main`. The audit
+text above is left as written on 2026-08-08.
+
+- **Tier 1: all six bash duplicates are gone.** `postinstall/lib.sh` and the
+  five `postinstall/recipes/add-*.sh` were deleted; `postinstall/lib.scm` and
+  the `postinstall/recipes/add/**/*.scm` recipes in the Tier 1 table replace
+  them.
+- **Tier 2: all seven `tools/converted-scripts/lib_*.scm` copies are gone.**
+  What replaced each bash file:
+
+  | retired | now |
+  |---|---|
+  | `lib/bootstrap-installer.sh` (logic) | `lib/bootstrap-installer.scm`; the `.sh` stays as a small forwarder |
+  | `lib/channel-utils.sh` | `lib/channel-utils.scm` |
+  | `lib/clean-install.sh` | `lib/clean-install.scm` |
+  | `lib/postinstall.sh` | deleted; its channels generator is `channels-scm-text` in `postinstall/lib.scm` |
+  | `lib/recovery-complete-install.sh` | deleted; the Go tool `cmd/recovery`, built to `/root/recovery-complete-install` |
+  | `lib/verify-guix-install.sh` | `lib/verify-guix-install.scm` |
+  | `lib/verify-postinstall.sh` | `lib/verify-postinstall.scm` |
+
+- **Tier 3: five files remain as bash.** `lib/fix-iso-artifacts.sh`,
+  `lib/enforce-guix-filesystem-invariants.sh`, `diagnose-guix-build.sh`,
+  `investigate-kernel-location.sh` and `fix_guix_cursor.sh` (still 0 bytes).
+  `raspberry-pi/postinstall/templates/setup-config.sh` is now
+  `raspberry-pi/postinstall/templates/setup-config.scm`.
+- **The bash `customize` menus are gone.** cloudzy, framework, framework-dual
+  and raspberry-pi each have `postinstall/customize.scm`, all loading
+  `postinstall/lib.scm`.
+- 36 tracked `.sh` files remain outside `archive/` and
+  `tools/converted-scripts/` (42 at the audit). Apart from the forwarder and
+  the Tier 3 files above, they are Tier 4 workstation tooling.
+- **`.scm` files not in the CLAUDE.md Guile shebang form** (three lines:
+  `#!/run/current-system/profile/bin/guile \`, `--no-auto-compile -s`, `!#`;
+  mode 100755). `validate-before-deploy.sh` does not check `.scm` shebangs.
+  Measured with `git ls-files -s` and `head -2`, outside `archive/`,
+  `known-good/` and `tools/converted-scripts/`:
+  - `gips/scripts/create_snapshot.scm` (`#!/usr/bin/env guile`, 100755)
+  - `lib/bootstrap-postinstall.scm` (Guix shebang without `-s` on line 2, 100644)
+  - `lib/finish-installation.scm` (`#!/usr/bin/env -S guile --no-auto-compile`, 100755)
+  - `lib/fix-network.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `lib/guile-config-helper.scm` (`#!/usr/bin/env -S guile --no-auto-compile -s`, 100755)
+  - `lib/tests/test-config-helper-comments.scm` (3-line Guix shebang, 100644)
+  - `lib/tests/test-verify-guix-install.scm` (3-line Guix shebang, 100644)
+  - `oracle/postinstall/preferences.scm` (3-line Guix shebang, 100644)
+  - `oracle/scripts/01-setup-client.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `oracle/scripts/02-build-image.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `oracle/scripts/03-smoke-test.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `oracle/scripts/04-deploy.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `oracle/scripts/05-verify-metadata-ssh.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `oracle/scripts/gips-benchmark.scm` (3-line Guix shebang, 100644)
+  - `oracle/scripts/oci-inspect.scm` (3-line Guix shebang, 100644)
+  - `oracle/scripts/validate.scm` (Guix shebang without `-s` on line 2, 100755)
+  - `oracle/scripts/validation-guest-runner.scm` (Guix shebang without `-s` on line 2, 100644)
+  - `oracle/scripts/validation-lifecycle.scm` (Guix shebang without `-s` on line 2, 100644)
+  - `oracle/tests/test-gips-benchmark.scm` (3-line Guix shebang, 100644)
+  - `oracle/tests/test-oracle-preferences.scm` (3-line Guix shebang, 100644)
+  - `postinstall/recipes/add/gips.scm` (3-line Guix shebang, 100644)
+  - `postinstall/recipes/add/personal-sync.scm` (3-line Guix shebang, 100644)
+  - `postinstall/tests/test-personal-config.scm` (3-line Guix shebang, 100644)
+  - `tools/serve-logs.scm` (`#!/usr/bin/env guile`, 100644)
+  - `tools/test-serve-logs.scm` (`#!/usr/bin/env guile`, 100644)
+
 **🔴 Before v1.0: retire the bootstrap forwarder (decided 2026-12-07).**
 `lib/bootstrap-installer.sh` is being kept as a small bash forwarder that
 downloads and runs the Guile `lib/bootstrap-installer.scm`, so the documented

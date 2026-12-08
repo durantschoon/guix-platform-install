@@ -41,15 +41,17 @@ has a written home.
 Scripts (PLANNED)", naming five targets with a "Next steps when resuming"
 section.
 
-**Status update:** Most of Phase 3 has now landed in Guile under `lib/`
+**Status update (2026-12-07):** Phase 3 has landed in Guile under `lib/`
 (`lib/bootstrap-installer.scm` behind a thin bash forwarder,
-`lib/clean-install.scm`, `lib/verify-postinstall.scm`, `lib/channel-utils.scm`,
-and `raspberry-pi/install/setup-config.scm`). `lib/recovery-complete-install.sh`
-was already superseded by the Go recovery tool (`cmd/recovery/`).
+`lib/clean-install.scm`, `lib/verify-guix-install.scm`,
+`lib/verify-postinstall.scm`, `lib/channel-utils.scm`) and
+`raspberry-pi/postinstall/templates/setup-config.scm`. The bash
+`lib/recovery-complete-install.sh` is deleted; the Go recovery tool
+(`cmd/recovery/`) replaces it. `docs/GUILE_CONVERSION.md` marks Phase 3
+complete.
 
 **Remaining:** retire the thin bash forwarder on `bootstrap-installer.sh`
-before v1.0 (tracked in `CHECKLIST.md`) and close Phase 3 in
-`docs/GUILE_CONVERSION.md`.
+before v1.0 (tracked in `CHECKLIST.md`).
 
 ---
 

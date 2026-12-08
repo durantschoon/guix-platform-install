@@ -40,21 +40,18 @@ This opens the interactive customization menu for their platform.
 
 ### 1. Making Changes to Customize Scripts
 
-When editing a platform's customize script (e.g., `framework-dual/postinstall/customize`):
+When editing a platform's customize menu (e.g., `framework-dual/postinstall/customize.scm`,
+which loads the shared `postinstall/lib.scm`):
 
-**For adding services**, use the `guile_add_service()` helper:
+**For adding services**, use the `guile-add-service` procedure from `postinstall/lib.scm`:
 
-```bash
-# Add a service using Guile S-expression parser
-guile_add_service "(gnu services desktop)" "(service gnome-desktop-service-type)"
-guile_add_service "(gnu services ssh)" "(service openssh-service-type)"
+```scheme
+;; Add a service using the Guile S-expression parser
+(guile-add-service config-file "(gnu services desktop)" "(service gnome-desktop-service-type)")
+(guile-add-service config-file "(gnu services ssh)" "(service openssh-service-type)")
 ```
 
-**For adding packages**, use the safe_edit_config() helper (temporary until converted to Guile):
-
-```bash
-safe_edit_config "s/(packages (append (list/(packages (append (list\n    $package_name/"
-```
+**For adding packages**, see `add-packages` in `postinstall/lib.scm`.
 
 ### 2. Testing Guile Changes Locally
 
@@ -113,11 +110,13 @@ guix-platform-install/
 │   └── verify-postinstall.scm       # Checksum verification tool
 ├── framework-dual/
 │   └── postinstall/
-│       ├── customize                # Main customization script
+│       ├── customize.scm            # Main customization menu (Guile)
 │       └── tests/
 │           ├── run-guile-tests.sh   # Test runner
-│           ├── test-work.scm        # Test config file
-│           └── test-*.sh            # Individual test cases
+│           └── test-config.scm      # Test config file
+├── postinstall/
+│   ├── lib.scm                      # Shared library every customize.scm loads
+│   └── tests/test-customize.scm     # Tests for the menus and lib.scm
 ├── SOURCE_MANIFEST.txt              # Checksums of all critical files
 └── update-manifest.sh               # Regenerate manifest
 ```
@@ -133,19 +132,15 @@ guix-platform-install/
    (service gnome-desktop-service-type)
    ```
 
-2. **Add to customize script**:
-   ```bash
-   add_my_service() {
-     echo ""
-     echo "Adding My Service..."
-
-     if ! guile_add_service "(gnu services my-category)" "(service my-service-type)"; then
-       echo "Error: Failed to add my-service"
-       return 1
-     fi
-
-     echo "My Service added successfully"
-   }
+2. **Add to the customize menu** (a procedure, plus a `menu-entry` that calls it):
+   ```scheme
+   (define (add-my-service config-file)
+     (msg "Adding My Service...")
+     (if (guile-add-service config-file
+                            "(gnu services my-category)"
+                            "(service my-service-type)")
+         (begin (success "My Service added") #t)
+         (begin (err "Failed to add my-service") #f)))
    ```
 
 3. **Test locally**:
@@ -156,7 +151,7 @@ guix-platform-install/
 4. **Update manifest and commit**:
    ```bash
    ./update-manifest.sh
-   git add framework-dual/postinstall/customize SOURCE_MANIFEST.txt
+   git add framework-dual/postinstall/customize.scm SOURCE_MANIFEST.txt
    git commit -m "Add my-service to customize script"
    ```
 

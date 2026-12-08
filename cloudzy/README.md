@@ -46,7 +46,6 @@ cloudzy/
 │   └── state.go
 │
 └── postinstall/          # Post-boot phase: VPS-specific customization
-    ├── customize         # Interactive bash customization tool
     └── customize.scm     # Interactive Guile customization tool
 ```
 
