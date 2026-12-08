@@ -60,7 +60,7 @@ Clean separation between installation (ISO phase) and customization (post-boot p
 │   ├── finish-installation.scm # Final checks before reboot after install (Guile)
 │   ├── fix-network.scm         # Network fixes on an installed system (Guile)
 │   ├── guile-config-helper.scm # Declarative config helper (Guile)
-│   ├── fix-iso-artifacts.sh    # One-time ISO artifact fixes (bash)
+│   ├── fix-iso-artifacts.scm   # One-time ISO artifact fixes (Guile)
 │   ├── enforce-guix-filesystem-invariants.sh # Filesystem recovery (bash)
 │   ├── validate-before-deploy.sh # Pre-deployment validation gate
 │   ├── tests/                  # Guile test suites for the lib/ tools

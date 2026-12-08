@@ -44,6 +44,7 @@ Each `lib/*.sh` that ran on Guix has a replacement:
 | `lib/recovery-complete-install.sh` | deleted; the Go tool `cmd/recovery`, built to `/root/recovery-complete-install` during install |
 | `lib/channel-utils.sh` | `lib/channel-utils.scm` |
 | `lib/verify-postinstall.sh` | `lib/verify-postinstall.scm` |
+| `lib/fix-iso-artifacts.sh` | `lib/fix-iso-artifacts.scm` |
 | `raspberry-pi/postinstall/templates/setup-config.sh` | `raspberry-pi/postinstall/templates/setup-config.scm` |
 
 Each replacement has a `<name>_purpose.txt` next to it recording what it
@@ -51,7 +52,7 @@ ported from and where it deliberately differs.
 
 **Remaining bash on Guix targets:** the bootstrap forwarder (to be retired
 before v1.0; see the "Before v1.0" block in `CHECKLIST.md`),
-`lib/fix-iso-artifacts.sh`, `lib/enforce-guix-filesystem-invariants.sh`,
+`lib/enforce-guix-filesystem-invariants.sh`,
 `diagnose-guix-build.sh` and `investigate-kernel-location.sh`.
 
 ### Phase 4: Integration and Testing

@@ -169,7 +169,8 @@ check_unicode() {
     # install/*.go, and the Guile scripts the bootstrap copies to /root and
     # runs on the ISO (critical-scripts in lib/bootstrap-installer.scm:
     # lib/clean-install.scm, lib/verify-guix-install.scm,
-    # tools/serve-logs.scm). The .go half is the important
+    # tools/serve-logs.scm), and lib/fix-iso-artifacts.scm, run by hand on
+    # the ISO. The .go half is the important
     # part -- the install directories contain no .sh files at all, so the
     # earlier .sh-only glob scanned exactly one file and then reported PASS
     # for the whole rule.
@@ -185,7 +186,7 @@ check_unicode() {
     # framework-dual/install/01-partition-check.go.
     for script in lib/bootstrap-installer.sh lib/bootstrap-installer.scm \
                   lib/clean-install.scm lib/verify-guix-install.scm \
-                  tools/serve-logs.scm \
+                  tools/serve-logs.scm lib/fix-iso-artifacts.scm \
                   run-remote-steps.go \
                   cloudzy/install/*.sh cloudzy/install/*.go \
                   framework*/install/*.sh framework*/install/*.go; do
@@ -260,7 +261,7 @@ check_shebangs() {
         lib/clean-install.scm \
         lib/verify-guix-install.scm \
         lib/verify-postinstall.scm \
-        lib/fix-iso-artifacts.sh \
+        lib/fix-iso-artifacts.scm \
         lib/enforce-guix-filesystem-invariants.sh \
         lib/channel-utils.scm \
         postinstall/lib.scm \

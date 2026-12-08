@@ -417,7 +417,7 @@ See [docs/GUILE_CONVERSION.md](docs/GUILE_CONVERSION.md) for comprehensive plan.
     - **Implementation**: Fixes `/var/run` → `/run` symlink, `/etc/mtab` symlink, removes ISO artifacts
     - **Integration**: Added to all mount steps (cloudzy, framework, framework-dual)
     - **Recovery scripts**:
-      - `lib/fix-iso-artifacts.sh` - Quick symlink fixes
+      - `lib/fix-iso-artifacts.scm` - Quick symlink fixes (`guile --no-auto-compile -s lib/fix-iso-artifacts.scm`)
       - `lib/enforce-guix-filesystem-invariants.sh` - Complete recovery with system rebuild
     - **Status**: ✅ Complete - future installs automatically fix these issues
   - ✅ **D-Bus activation failure fixed** → Root cause was ISO artifacts copying `/var/run` as directory
@@ -1068,20 +1068,22 @@ text above is left as written on 2026-08-08.
   | `lib/bootstrap-installer.sh` (logic) | `lib/bootstrap-installer.scm`; the `.sh` stays as a small forwarder |
   | `lib/channel-utils.sh` | `lib/channel-utils.scm` |
   | `lib/clean-install.sh` | `lib/clean-install.scm` |
+  | `lib/fix-iso-artifacts.sh` | `lib/fix-iso-artifacts.scm` |
   | `lib/postinstall.sh` | deleted; its channels generator is `channels-scm-text` in `postinstall/lib.scm` |
   | `lib/recovery-complete-install.sh` | deleted; the Go tool `cmd/recovery`, built to `/root/recovery-complete-install` |
   | `lib/verify-guix-install.sh` | `lib/verify-guix-install.scm` |
   | `lib/verify-postinstall.sh` | `lib/verify-postinstall.scm` |
 
-- **Tier 3: five files remain as bash.** `lib/fix-iso-artifacts.sh`,
+- **Tier 3: four files remain as bash.**
   `lib/enforce-guix-filesystem-invariants.sh`, `diagnose-guix-build.sh`,
   `investigate-kernel-location.sh` and `fix_guix_cursor.sh` (still 0 bytes).
   `raspberry-pi/postinstall/templates/setup-config.sh` is now
-  `raspberry-pi/postinstall/templates/setup-config.scm`.
+  `raspberry-pi/postinstall/templates/setup-config.scm`, and
+  `lib/fix-iso-artifacts.sh` is now `lib/fix-iso-artifacts.scm`.
 - **The bash `customize` menus are gone.** cloudzy, framework, framework-dual
   and raspberry-pi each have `postinstall/customize.scm`, all loading
   `postinstall/lib.scm`.
-- 36 tracked `.sh` files remain outside `archive/` and
+- 35 tracked `.sh` files remain outside `archive/` and
   `tools/converted-scripts/` (42 at the audit). Apart from the forwarder and
   the Tier 3 files above, they are Tier 4 workstation tooling.
 - **`.scm` files not in the CLAUDE.md Guile shebang form** (three lines:

@@ -2,10 +2,11 @@
 --no-auto-compile -s
 !#
 
-;;; test-guix-tools.scm --- Tests for the four small Guix-target Guile tools
+;;; test-guix-tools.scm --- Tests for the five small Guix-target Guile tools
 ;;;
 ;;; Covers lib/clean-install.scm, lib/verify-postinstall.scm,
-;;; lib/channel-utils.scm and raspberry-pi/postinstall/templates/setup-config.scm,
+;;; lib/channel-utils.scm, raspberry-pi/postinstall/templates/setup-config.scm
+;;; and lib/fix-iso-artifacts.scm (section 9),
 ;;; which replaced bash scripts of the same names.  Each tool is loaded into
 ;;; its own module (its main does not run on load) and driven through the
 ;;; procedure its main calls, with every absolute path under a temporary
@@ -1096,7 +1097,7 @@ Examples:
                   (string-prefix? "100755 " entry)
                   (format #f "git ls-files -s: ~s" entry)))
          (format #t "  [SKIP] ~a: git mode (not in a git checkout)\n" file)))
-   tool-files))
+   (append tool-files '("lib/fix-iso-artifacts.scm"))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; 6. No bash left
@@ -1118,7 +1119,7 @@ Examples:
      (check (string-append file ": no call to bash, sh -c or system with a shell string")
             (null? hits)
             (format #f "matched ~s" hits))))
- tool-files)
+ (append tool-files '("lib/fix-iso-artifacts.scm")))
 
 (if (in-git-checkout?)
     (check-equal "git ls-files lists none of the deleted bash files"
@@ -1126,7 +1127,8 @@ Examples:
                    (lambda ()
                      (command-output "git" "ls-files" "lib/clean-install.sh"
                                      "lib/verify-postinstall.sh" "lib/channel-utils.sh"
-                                     "raspberry-pi/postinstall/templates/*.sh")))
+                                     "raspberry-pi/postinstall/templates/*.sh"
+                                     "lib/fix-iso-artifacts.sh")))
                  (cons "" 0))
     (display "  [SKIP] git ls-files check (not in a git checkout)\n"))
 
@@ -1177,7 +1179,11 @@ when in a checkout, otherwise everything outside .git and .claude."
     (check "the manifest lists lib/clean-install.scm"
            (listed? "lib/clean-install.scm"))
     (check "the manifest does not list lib/clean-install.sh"
-           (not (listed? "lib/clean-install.sh"))))
+           (not (listed? "lib/clean-install.sh")))
+    (check "the manifest lists lib/fix-iso-artifacts.scm"
+           (listed? "lib/fix-iso-artifacts.scm"))
+    (check "the manifest does not list lib/fix-iso-artifacts.sh"
+           (not (listed? "lib/fix-iso-artifacts.sh"))))
   (delete-tree copy))
 
 ;;; ---------------------------------------------------------------------------
@@ -1215,6 +1221,567 @@ when in a checkout, otherwise everything outside .git and .claude."
               (check (string-append "CRITICAL_SCRIPTS entry exists: " entry)
                      (file-exists? (repo entry))))
             entries))
+
+;;; ---------------------------------------------------------------------------
+;;; 9. fix-iso-artifacts
+;;; ---------------------------------------------------------------------------
+;;;
+;;; lib/fix-iso-artifacts.scm replaced lib/fix-iso-artifacts.sh.  The
+;;; expected outputs below were captured once, before the bash was deleted,
+;;; from a scratch copy of the bash that was never committed.  The copy
+;;; differed from lib/fix-iso-artifacts.sh only in this: a ROOT variable
+;;; (required, set to the fixture's temp directory) prefixed the /mnt/etc,
+;;; /mnt/var and /etc/config.scm probes and every ${PREFIX}/... path, and the
+;;; shebang was /usr/bin/env bash.  Each fixture was built under a fresh temp
+;;; root with the same layout this section builds, the copy ran as root on
+;;; that root (fixture 7 with a `chown' on PATH that exits 1), and its stdout
+;;; and exit status were saved, with the root written back as @ROOT@.  The
+;;; one edit to the frozen text: the bash printed U+2192 (a right arrow) in
+;;; the two "verified" lines, and the port prints "->" (CLAUDE.md's ISO
+;;; ASCII rule; see lib/fix-iso-artifacts_purpose.txt).  The file trees the
+;;; bash left were compared with the port's at capture time; the checks
+;;; here restate them.
+;;;
+;;; The chown step runs through #:chown-tree, so no fixture changes an
+;;; owner: fixtures pass a procedure that succeeds or fails.  The default
+;;; procedure is checked on its own on a temp tree.  The symlink targets
+;;; (/run, /proc/self/mounts) are written as they are; the tool only reads
+;;; them back with readlink.
+
+(section "9. fix-iso-artifacts")
+
+(define fix-iso-artifacts-module (load-tool "lib/fix-iso-artifacts.scm"))
+(define fix-iso-artifacts (module-ref fix-iso-artifacts-module 'fix-iso-artifacts))
+(define chown-tree-to-root (module-ref fix-iso-artifacts-module 'chown-tree-to-root))
+
+(define (run-fix-iso root chown-ok?)
+  "Run the tool on ROOT with a chown that succeeds if CHOWN-OK?.  Returns
+(status stdout stderr chown-calls), with ROOT written as @ROOT@."
+  (let* ((calls '())
+         (status #f)
+         (err "")
+         (out (with-output-to-string
+                (lambda ()
+                  (set! err
+                    (with-error-to-string
+                      (lambda ()
+                        (set! status
+                          (fix-iso-artifacts
+                           #:root root
+                           #:chown-tree (lambda (path)
+                                          (set! calls (cons path calls))
+                                          chown-ok?))))))))))
+    (list status
+          (fill out root "@ROOT@")
+          (fill err root "@ROOT@")
+          (map (lambda (p) (fill p root "@ROOT@")) (reverse calls)))))
+
+(define (tree-snapshot root)
+  "Every entry under ROOT, sorted, as \"TYPE PATH\" or \"l PATH -> TARGET\".
+Uses lstat, so symlinks are listed, not followed."
+  (let ((prefix (string-length root)))
+    (sort
+     (file-system-fold
+      (lambda (path info result) #t)
+      (lambda (path info result)
+        (let ((rel (substring path prefix)))
+          (cons (case (stat:type info)
+                  ((symlink) (string-append "l " rel " -> " (readlink path)))
+                  ((regular) (string-append "f " rel))
+                  ((fifo) (string-append "p " rel))
+                  (else (string-append "? " rel)))
+                result)))
+      (lambda (path info result)
+        (if (string=? path root) result
+            (cons (string-append "d " (substring path prefix)) result)))
+      (lambda (path info result) result)
+      (lambda (path info result) result)
+      (lambda (path info errno result) result)
+      '()
+      root)
+     string<?)))
+
+(define (link-at root rel) (false-if-exception (readlink (string-append root rel))))
+
+(define (with-fixture build thunk)
+  "Make a temp root, let BUILD populate it, call (THUNK root), then delete it."
+  (let ((root (make-temp-dir)))
+    (build root)
+    (thunk root)
+    (delete-tree root)))
+
+(define (put root rel content) (write-file (string-append root rel) content))
+(define (dir root rel) (mkdir-p (string-append root rel)))
+(define (link root target rel) (symlink target (string-append root rel)))
+
+(define (ascii-only? text)
+  (string-every (lambda (c) (< (char->integer c) #x80)) text))
+
+;;; Every fixture's stdout and stderr, for the ASCII check (test 8).
+(define fia-all-output '())
+
+(define (fia-run root chown-ok?)
+  (let ((result (run-fix-iso root chown-ok?)))
+    (set! fia-all-output (cons (cadr result) (cons (caddr result) fia-all-output)))
+    result))
+
+;;; Frozen stdout of the bash, one per fixture (see the header above).
+
+(define fia-frozen-iso-all-wrong "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running from ISO: fixing files in /mnt
+
+Fixing filesystem invariants...
+
+  Fixing /var/run: removing directory, creating symlink...
+  /var/run symlink: [FIXED]
+  Fixing /etc/mtab: removing file, creating symlink...
+  /etc/mtab symlink: [FIXED]
+
+Removing ISO artifacts...
+  Removed: @ROOT@/mnt/etc/machine-id: [OK]
+  Removed: @ROOT@/mnt/etc/resolv.conf: [OK]
+  Removed: @ROOT@/mnt/var/guix/profiles/per-user/live-image-user: [OK]
+  Removed: @ROOT@/mnt/home/live-image-user: [OK]
+
+Fixing /var/guix ownership...
+  /var/guix ownership: [OK]
+
+Verifying fixes...
+
+  /var/run -> /run symlink verified: [OK]
+  /etc/mtab -> /proc/self/mounts symlink verified: [OK]
+
+========================================
+  Fix Complete!
+========================================
+
+All filesystem invariants have been fixed.
+
+You can now continue with your installation or reboot.
+
+")
+
+(define fia-frozen-installed-right "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running on installed system: fixing files in /
+
+Fixing filesystem invariants...
+
+  /var/run symlink: [OK]
+  /etc/mtab symlink: [OK]
+
+Removing ISO artifacts...
+  Not found: @ROOT@/etc/machine-id: [SKIP]
+  Not found: @ROOT@/etc/resolv.conf: [SKIP]
+  Not found: @ROOT@/var/guix/profiles/per-user/live-image-user: [SKIP]
+  Not found: @ROOT@/home/live-image-user: [SKIP]
+
+Verifying fixes...
+
+  /var/run -> /run symlink verified: [OK]
+  /etc/mtab -> /proc/self/mounts symlink verified: [OK]
+
+========================================
+  Fix Complete!
+========================================
+
+All filesystem invariants have been fixed.
+
+You may want to reboot to ensure all services start correctly.
+
+")
+
+(define fia-frozen-wrong-targets "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running on installed system: fixing files in /
+
+Fixing filesystem invariants...
+
+  Fixing /var/run: wrong target (/var/run-old), fixing...
+  /var/run symlink: [FIXED]
+  Fixing /etc/mtab: wrong target (/etc/mtab-old), fixing...
+  /etc/mtab symlink: [FIXED]
+
+Removing ISO artifacts...
+  Not found: @ROOT@/etc/machine-id: [SKIP]
+  Not found: @ROOT@/etc/resolv.conf: [SKIP]
+  Not found: @ROOT@/var/guix/profiles/per-user/live-image-user: [SKIP]
+  Not found: @ROOT@/home/live-image-user: [SKIP]
+
+Verifying fixes...
+
+  /var/run -> /run symlink verified: [OK]
+  /etc/mtab -> /proc/self/mounts symlink verified: [OK]
+
+========================================
+  Fix Complete!
+========================================
+
+All filesystem invariants have been fixed.
+
+You may want to reboot to ensure all services start correctly.
+
+")
+
+(define fia-frozen-missing "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running on installed system: fixing files in /
+
+Fixing filesystem invariants...
+
+  Creating /var/run symlink...
+  /var/run symlink: [OK]
+  Creating /etc/mtab symlink...
+  /etc/mtab symlink: [OK]
+
+Removing ISO artifacts...
+  Not found: @ROOT@/etc/machine-id: [SKIP]
+  Not found: @ROOT@/etc/resolv.conf: [SKIP]
+  Not found: @ROOT@/var/guix/profiles/per-user/live-image-user: [SKIP]
+  Not found: @ROOT@/home/live-image-user: [SKIP]
+
+Verifying fixes...
+
+  /var/run -> /run symlink verified: [OK]
+  /etc/mtab -> /proc/self/mounts symlink verified: [OK]
+
+========================================
+  Fix Complete!
+========================================
+
+All filesystem invariants have been fixed.
+
+You may want to reboot to ensure all services start correctly.
+
+")
+
+(define fia-frozen-no-prefix "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+ERROR: Cannot determine if running from ISO or installed system
+If running from ISO, ensure /mnt is mounted
+If running on installed system, ensure /etc/config.scm exists
+")
+
+(define fia-frozen-fifo "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running on installed system: fixing files in /
+
+Fixing filesystem invariants...
+
+  /var/run: unexpected file type: [WARNING]
+  /etc/mtab symlink: [OK]
+
+Removing ISO artifacts...
+  Not found: @ROOT@/etc/machine-id: [SKIP]
+  Not found: @ROOT@/etc/resolv.conf: [SKIP]
+  Not found: @ROOT@/var/guix/profiles/per-user/live-image-user: [SKIP]
+  Not found: @ROOT@/home/live-image-user: [SKIP]
+
+Verifying fixes...
+
+  /var/run symlink verification failed: [ERROR]
+")
+
+(define fia-frozen-chown-fails "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running from ISO: fixing files in /mnt
+
+Fixing filesystem invariants...
+
+  /var/run symlink: [OK]
+  /etc/mtab symlink: [OK]
+
+Removing ISO artifacts...
+  Not found: @ROOT@/mnt/etc/machine-id: [SKIP]
+  Not found: @ROOT@/mnt/etc/resolv.conf: [SKIP]
+  Not found: @ROOT@/mnt/var/guix/profiles/per-user/live-image-user: [SKIP]
+  Not found: @ROOT@/mnt/home/live-image-user: [SKIP]
+
+Fixing /var/guix ownership...
+  /var/guix ownership (may need root): [WARNING]
+
+Verifying fixes...
+
+  /var/run -> /run symlink verified: [OK]
+  /etc/mtab -> /proc/self/mounts symlink verified: [OK]
+
+========================================
+  Fix Complete!
+========================================
+
+All filesystem invariants have been fixed.
+
+You can now continue with your installation or reboot.
+
+")
+
+(define fia-frozen-ln-fails "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running on installed system: fixing files in /
+
+Fixing filesystem invariants...
+
+  Creating /var/run symlink...
+")
+
+(define fia-frozen-dangling-artifact "========================================
+  ISO Artifacts Fix Script
+========================================
+
+This script fixes filesystem invariants that can cause boot/service issues
+after copying from the Guix ISO.
+
+Running on installed system: fixing files in /
+
+Fixing filesystem invariants...
+
+  /var/run symlink: [OK]
+  /etc/mtab symlink: [OK]
+
+Removing ISO artifacts...
+  Not found: @ROOT@/etc/machine-id: [SKIP]
+  Not found: @ROOT@/etc/resolv.conf: [SKIP]
+  Not found: @ROOT@/var/guix/profiles/per-user/live-image-user: [SKIP]
+  Not found: @ROOT@/home/live-image-user: [SKIP]
+
+Verifying fixes...
+
+  /var/run -> /run symlink verified: [OK]
+  /etc/mtab -> /proc/self/mounts symlink verified: [OK]
+
+========================================
+  Fix Complete!
+========================================
+
+All filesystem invariants have been fixed.
+
+You may want to reboot to ensure all services start correctly.
+
+")
+
+;;; Test 1: ISO, everything wrong.
+(with-fixture
+ (lambda (root)
+   (dir root "/mnt/etc")
+   (put root "/mnt/var/run/pid" "pid\n")
+   (put root "/mnt/etc/mtab" "mtab\n")
+   (put root "/mnt/etc/machine-id" "id\n")
+   (put root "/mnt/etc/resolv.conf" "ns\n")
+   (put root "/mnt/gnu/profile-target/file" "x\n")
+   (dir root "/mnt/var/guix/profiles/per-user")
+   (link root "../../../../gnu/profile-target"
+         "/mnt/var/guix/profiles/per-user/live-image-user")
+   (put root "/mnt/home/live-image-user/.config/guix/channels.scm" "c\n")
+   (put root "/mnt/home/live-image-user/.bashrc" "b\n"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "ISO, everything wrong: exit status" (car r) 0)
+     (check-equal "ISO, everything wrong: stdout equals the bash's"
+                  (cadr r) fia-frozen-iso-all-wrong)
+     (check-equal "ISO, everything wrong: nothing on stderr" (caddr r) "")
+     (check-equal "ISO, everything wrong: /var/run -> /run"
+                  (link-at root "/mnt/var/run") "/run")
+     (check-equal "ISO, everything wrong: /etc/mtab -> /proc/self/mounts"
+                  (link-at root "/mnt/etc/mtab") "/proc/self/mounts")
+     (check-equal "ISO, everything wrong: chown ran once, on /mnt/var/guix"
+                  (cadddr r) '("@ROOT@/mnt/var/guix"))
+     (check-equal "ISO, everything wrong: artifacts gone, symlinked profile's target kept"
+                  (tree-snapshot root)
+                  '("d /mnt" "d /mnt/etc" "d /mnt/gnu" "d /mnt/gnu/profile-target"
+                    "d /mnt/home" "d /mnt/var" "d /mnt/var/guix"
+                    "d /mnt/var/guix/profiles" "d /mnt/var/guix/profiles/per-user"
+                    "f /mnt/gnu/profile-target/file"
+                    "l /mnt/etc/mtab -> /proc/self/mounts"
+                    "l /mnt/var/run -> /run")))))
+
+;;; Test 2: installed, already right.
+(define (installed-right root)
+  (put root "/etc/config.scm" "cfg\n")
+  (dir root "/var")
+  (link root "/run" "/var/run")
+  (link root "/proc/self/mounts" "/etc/mtab"))
+
+(with-fixture
+ installed-right
+ (lambda (root)
+   (let* ((before (tree-snapshot root))
+          (r (fia-run root #t)))
+     (check-equal "installed, already right: exit status" (car r) 0)
+     (check-equal "installed, already right: stdout equals the bash's (OK and SKIP lines)"
+                  (cadr r) fia-frozen-installed-right)
+     (check-equal "installed, already right: nothing changed" (tree-snapshot root) before)
+     (check-equal "installed, already right: no /var/guix, so no chown"
+                  (cadddr r) '()))))
+
+;;; Test 3: wrong symlink targets.
+(with-fixture
+ (lambda (root)
+   (put root "/etc/config.scm" "cfg\n")
+   (dir root "/var")
+   (link root "/var/run-old" "/var/run")
+   (link root "/etc/mtab-old" "/etc/mtab"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "wrong targets: exit status" (car r) 0)
+     (check-equal "wrong targets: stdout equals the bash's"
+                  (cadr r) fia-frozen-wrong-targets)
+     (check-equal "wrong targets: /var/run fixed" (link-at root "/var/run") "/run")
+     (check-equal "wrong targets: /etc/mtab fixed"
+                  (link-at root "/etc/mtab") "/proc/self/mounts"))))
+
+;;; Test 4: missing symlinks.
+(with-fixture
+ (lambda (root)
+   (put root "/etc/config.scm" "cfg\n")
+   (dir root "/var"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "missing symlinks: exit status" (car r) 0)
+     (check-equal "missing symlinks: stdout equals the bash's (created, reported OK)"
+                  (cadr r) fia-frozen-missing)
+     (check "missing symlinks: reported OK, not FIXED"
+            (not (string-contains (cadr r) "[FIXED]")))
+     (check-equal "missing symlinks: /var/run created" (link-at root "/var/run") "/run")
+     (check-equal "missing symlinks: /etc/mtab created"
+                  (link-at root "/etc/mtab") "/proc/self/mounts"))))
+
+;;; Test 5: no prefix found (/mnt/etc without /mnt/var, no /etc/config.scm).
+(with-fixture
+ (lambda (root) (dir root "/mnt/etc"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "no prefix: exit status 1" (car r) 1)
+     (check-equal "no prefix: stdout equals the bash's (error text)"
+                  (cadr r) fia-frozen-no-prefix)
+     (check-equal "no prefix: nothing created" (tree-snapshot root) '("d /mnt" "d /mnt/etc")))))
+
+;;; Test 6: unexpected file type (/var/run is a FIFO).
+(with-fixture
+ (lambda (root)
+   (put root "/etc/config.scm" "cfg\n")
+   (dir root "/var")
+   (mknod (string-append root "/var/run") 'fifo #o644 0)
+   (link root "/proc/self/mounts" "/etc/mtab"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "FIFO at /var/run: exit status 1" (car r) 1)
+     (check-equal "FIFO at /var/run: stdout equals the bash's (WARNING, then ERROR)"
+                  (cadr r) fia-frozen-fifo)
+     (check-equal "FIFO at /var/run: left as it was"
+                  (false-if-exception (stat:type (lstat (string-append root "/var/run"))))
+                  'fifo))))
+
+;;; Test 7: chown fails.
+(with-fixture
+ (lambda (root)
+   (dir root "/mnt/etc")
+   (put root "/mnt/var/guix/db/db.sqlite" "d\n")
+   (link root "/run" "/mnt/var/run")
+   (link root "/proc/self/mounts" "/mnt/etc/mtab"))
+ (lambda (root)
+   (let ((r (fia-run root #f)))
+     (check-equal "chown fails: exit status 0 (only a warning)" (car r) 0)
+     (check-equal "chown fails: stdout equals the bash's (WARNING, run continues)"
+                  (cadr r) fia-frozen-chown-fails)
+     (check-equal "chown fails: nothing on stderr" (caddr r) ""))))
+
+;;; The default chown procedure, on a temp tree only.  As root it succeeds;
+;;; as anyone else it fails (EPERM), which is the WARNING path.
+(let ((root (make-temp-dir)))
+  (put root "/guix/db/db.sqlite" "d\n")
+  (link root "db/db.sqlite" "/guix/link")
+  (check-equal "default chown-tree: succeeds exactly when run as root"
+               (chown-tree-to-root (string-append root "/guix"))
+               (zero? (getuid)))
+  (delete-tree root))
+
+;;; Extra: ln fails (no /var), so the run stops with status 1, as set -e did.
+(with-fixture
+ (lambda (root) (put root "/etc/config.scm" "cfg\n"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "ln fails: exit status 1" (car r) 1)
+     (check-equal "ln fails: stdout equals the bash's, up to the failing step"
+                  (cadr r) fia-frozen-ln-fails)
+     (check-equal "ln fails: own message on stderr"
+                  (caddr r)
+                  (string-append "fix-iso-artifacts: cannot create symlink "
+                                 "'@ROOT@/var/run' -> '/run': "
+                                 (strerror ENOENT) "\n")))))
+
+;;; Extra (kept bash behaviour): [ -e ] follows symlinks, so a dangling
+;;; artifact symlink is "Not found" and stays.
+(with-fixture
+ (lambda (root)
+   (installed-right root)
+   (link root "resolv.conf.missing" "/etc/resolv.conf"))
+ (lambda (root)
+   (let ((r (fia-run root #t)))
+     (check-equal "dangling artifact: exit status" (car r) 0)
+     (check-equal "dangling artifact: stdout equals the bash's (Not found)"
+                  (cadr r) fia-frozen-dangling-artifact)
+     (check-equal "dangling artifact: left in place"
+                  (link-at root "/etc/resolv.conf") "resolv.conf.missing"))))
+
+;;; Test 8: ASCII.
+(check (format #f "ASCII: no byte above 0x7f in any fixture's stdout or stderr (~a texts)"
+               (length fia-all-output))
+       (every ascii-only? fia-all-output))
+
+;;; Test 9 (registration): validate's Unicode and shebang scans name the
+;;; .scm.  The shebang, mode, git and manifest checks are in sections 5-7.
+(let* ((text (file-text (repo "lib/validate-before-deploy.sh")))
+       (unicode-list (string-match "for script in ([^;]*); do" text))
+       (shebang-list (string-match "for pattern in ([^;]*)\n *do\n" text)))
+  (check "validate: the Unicode scan list names lib/fix-iso-artifacts.scm"
+         (and unicode-list
+              (string-contains (match:substring unicode-list 1) "lib/fix-iso-artifacts.scm")))
+  (check "validate: the shebang scan list names lib/fix-iso-artifacts.scm"
+         (and shebang-list
+              (string-contains (match:substring shebang-list 1) "lib/fix-iso-artifacts.scm")))
+  (check "validate: neither scan list names lib/fix-iso-artifacts.sh"
+         (not (string-contains text "lib/fix-iso-artifacts.sh"))))
 
 ;;; ---------------------------------------------------------------------------
 

@@ -1,0 +1,177 @@
+fix-iso-artifacts.scm -- purpose and design notes
+=================================================
+
+What it is for
+--------------
+
+A one-time fix for a system whose root filesystem was copied from the Guix
+ISO (rsync or cp) instead of being built by `guix system init'.  Such a copy
+carries the ISO's own state: /var/run as a real directory instead of a
+symlink to /run, /etc/mtab as a regular file instead of a symlink to
+/proc/self/mounts, the ISO's machine-id and resolv.conf, and the live
+image's user profile and home.  Services and boot can misbehave on those.
+
+It is the quick first step docs/INSTALLATION_KNOWLEDGE.md recommends;
+lib/enforce-guix-filesystem-invariants.sh is the fuller recovery if issues
+persist.  Nothing calls it and the bootstrap does not deliver it; a user
+runs it from a checkout:
+
+  guile --no-auto-compile -s lib/fix-iso-artifacts.scm
+  ./lib/fix-iso-artifacts.scm
+
+It is a port of the bash lib/fix-iso-artifacts.sh it replaced: the same
+output lines, files changed, order and exit statuses, except where listed
+under "Deliberate deviations" below.
+
+Flow
+----
+
+var-run-target, mtab-target
+  "/run" and "/proc/self/mounts".  Written into the symlinks as they are,
+  never ROOT-prefixed: the links must resolve on the installed system, not
+  in a test directory.
+
+iso-artifacts
+  The four ISO-only paths, relative to PREFIX: /etc/machine-id,
+  /etc/resolv.conf, /var/guix/profiles/per-user/live-image-user,
+  /home/live-image-user.  Same order as the bash's array.
+
+banner, no-prefix-message, complete-message
+  The bash echo lines, verbatim.  The no-prefix error goes to stdout, as the
+  bash's echo did.
+
+file-type, directory?, regular-file?, symlink?, exists?
+  bash's [ -d ], [ -f ], [ -L ], [ -e ].  -d, -f and -e follow symlinks
+  (stat); -L does not (lstat).  Keeping that split is what makes the quirks
+  under "Kept bash behaviour" come out the same.
+
+link-target
+  readlink, or #f for a path that is not a symlink (the verification step).
+
+fail
+  Raises 'fix-iso-failure with a message.  The bash ran under set -e, so a
+  failing rm or ln ended it with status 1; fix-iso-artifacts catches this,
+  prints "fix-iso-artifacts: MESSAGE" on stderr and returns 1.
+
+remove-file
+  rm -f: delete-file; a path that is already gone is not an error.
+
+remove-tree
+  rm -rf, with file-system-fold (which uses lstat): files and symlinks are
+  deleted, directories are emptied then removed, symlinks are never
+  followed.  A symlinked artifact loses the link and keeps its target.
+
+make-symlink
+  ln -sf TARGET PATH.  Every caller has already removed PATH or found it
+  absent, so the -f of the bash never had anything to replace.
+
+chown-tree-to-root
+  chown -R root:root as GNU chown does it by default with -R (-P): the walk
+  does not follow symlinks and a symlink's own owner is changed.  Guile has
+  no lchown, so a symlink is changed with chown-at and AT_SYMLINK_NOFOLLOW
+  on a port opened on its parent directory.  An entry that fails does not
+  stop the walk (GNU chown carries on too); the result is #f if any failed.
+  No message is printed: the bash sent chown's stderr to /dev/null.
+
+status
+  The bash status(): "  MESSAGE: [KIND]".
+
+fix-symlink
+  Steps 1 and 2.  A symlink with the right target: OK.  A symlink with
+  another target: "wrong target (...)", rm -f, ln, FIXED.  A real directory
+  at /var/run (rm -rf) or a regular file at /etc/mtab (rm -f): removed, ln,
+  FIXED.  Nothing there: ln, reported OK (not FIXED; the bash said OK).
+  Anything else: WARNING "unexpected file type", nothing changed.
+
+verify-symlink
+  Step 5: OK if the path is a symlink to the target, else ERROR.
+
+fix-iso-artifacts (#:root, #:chown-tree)
+  The whole script.  Picks PREFIX: "/mnt" when ROOT/mnt/etc and ROOT/mnt/var
+  are directories, else "" when ROOT/etc/config.scm is a regular file, else
+  prints the error and returns 1.  ROOT (default "", the real filesystem)
+  prefixes every path the tool probes or changes; the tests point it at a
+  temporary directory.  CHOWN-TREE (default chown-tree-to-root) is called
+  with the /var/guix path; the tests pass one that succeeds or fails, so no
+  test changes an owner.  Returns the exit status instead of exiting.
+
+fix-iso-artifacts-in
+  Steps 1 to 5 and the closing text: /var/run, /etc/mtab, the artifacts,
+  /var/guix ownership if /var/guix is a directory, then the verification.
+  Either verification failing returns 1 straight away, as the bash's exit 1
+  did, so the mtab line is not printed when /var/run failed.
+
+main and the guard
+  Same guard as lib/clean-install.scm: main runs only when the file is
+  executed, not when it is loaded (the tests load it).
+
+Failure paths (exit 1, message on stderr)
+------------------------------------------
+
+Each of these ended the bash through set -e with coreutils' message; the
+port prints its own and returns 1.  Output already printed stays printed.
+
+- rm -f of /var/run when it is a symlink with the wrong target:
+  "cannot remove 'PATH': REASON".
+- rm -rf of /var/run when it is a directory: "cannot remove 'PATH': REASON".
+- ln of /var/run (wrong target, directory, or absent; for example /var does
+  not exist): "cannot create symlink 'PATH' -> '/run': REASON".
+- rm -f of /etc/mtab (wrong-target symlink or regular file):
+  "cannot remove 'PATH': REASON".
+- ln of /etc/mtab: "cannot create symlink 'PATH' -> '/proc/self/mounts':
+  REASON".
+- rm -rf of an artifact: "cannot remove 'PATH': REASON".  PATH is the
+  artifact; a failure deep inside its tree reports the artifact, not the
+  inner file.
+
+Not a failure path: chown.  Its failure prints the WARNING line and the run
+continues, as in the bash.
+
+Kept bash behaviour
+-------------------
+
+- A symlink at /var/run or /etc/mtab with the right target counts as OK
+  even if the target does not resolve (for example /run on a system where it
+  is not mounted, or under a test root).  Only readlink is checked.
+- [ -e ] follows symlinks, so a dangling artifact symlink is reported
+  "Not found: ...: [SKIP]" and left in place.
+- An artifact that is a symlink to something that exists is "removed": the
+  link goes, its target stays.
+- A missing symlink that gets created is reported [OK], not [FIXED].
+- An unexpected file type at /var/run (a FIFO, a socket, a device) is only a
+  WARNING at step 1, but step 5 then fails verification and the run exits 1
+  after the artifacts and ownership steps have already run.  At /etc/mtab
+  the same applies, and a directory there counts as unexpected (the bash only
+  replaced a regular file).
+- The artifact lines print the full path touched (with /mnt on the ISO).
+- The /var/guix ownership step runs only if /var/guix is a directory
+  ([ -d ] follows a symlinked /var/guix; chown -R then changes the link
+  itself, not the tree behind it, and so does the port).
+
+Deliberate deviations from the bash
+-----------------------------------
+
+- ASCII.  The two verification lines print "->" where the bash printed
+  U+2192 (a right arrow): "/var/run -> /run symlink verified" and
+  "/etc/mtab -> /proc/self/mounts symlink verified".  The tool runs on the
+  ISO, where CLAUDE.md forbids non-ASCII output.  lib/validate-before-deploy.sh
+  scans this file for bytes above 0x7f.
+- No external tools.  rm, ln, readlink and chown are Guile's delete-file,
+  rmdir, symlink, readlink, chown and chown-at.
+- Failure messages on stderr are the port's own (see "Failure paths"), not
+  coreutils' text.  The exit status, 1, is the same.
+
+Shebang
+-------
+
+The three-line meta-switch form (guile \ / --no-auto-compile -s / !#), as in
+lib/clean-install.scm.  The path /run/current-system/profile/bin/guile is
+assumed to exist on the ISO and on installed systems (guile is in
+%base-packages); it is not measured by the tests.
+
+Evidence
+--------
+
+Tested offline only, against temp roots, with the bash's outputs frozen in
+lib/tests/test-guix-tools.scm section 9.  No ISO or installed system has run
+the port.

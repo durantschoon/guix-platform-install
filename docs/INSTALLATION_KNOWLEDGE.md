@@ -1690,13 +1690,13 @@ Use this script if:
 - ✅ Your system boots but services fail to start (PAM errors, dbus failures)
 - ✅ `sudo` fails with PAM errors
 - ✅ `/var/run` keeps getting recreated as a directory after reboot
-- ✅ You've already tried `lib/fix-iso-artifacts.sh` but issues persist
+- ✅ You've already tried `lib/fix-iso-artifacts.scm` but issues persist
 - ✅ Your system was installed before the ISO cleanup fixes were implemented
 
 **Do NOT use this script if:**
 
 - ❌ Your system hasn't been installed yet (use the installer instead)
-- ❌ You just need to fix symlinks (use `lib/fix-iso-artifacts.sh` instead)
+- ❌ You just need to fix symlinks (use `lib/fix-iso-artifacts.scm` instead)
 - ❌ Your system is working fine (no need to fix what isn't broken)
 
 ### How to Use the Recovery Script
@@ -1736,10 +1736,10 @@ sudo ./enforce-guix-filesystem-invariants.sh
 - `--skip-rebuild` - Skip the chroot/system rebuild step (faster, but may not fix activation script issues)
 - `--help` - Show usage information
 
-### What Makes This Different from `fix-iso-artifacts.sh`
+### What Makes This Different from `fix-iso-artifacts.scm`
 
-| Feature | `fix-iso-artifacts.sh` | `enforce-guix-filesystem-invariants.sh` |
-| ------- | ---------------------- | --------------------------------------- |
+| Feature | `fix-iso-artifacts.scm` | `enforce-guix-filesystem-invariants.sh` |
+| ------- | ----------------------- | --------------------------------------- |
 | Fixes symlinks | ✅ Yes | ✅ Yes |
 | Empties `/run` directory | ❌ No | ✅ Yes |
 | Fixes `/var/lock` symlink | ❌ No | ✅ Yes |
@@ -1747,7 +1747,7 @@ sudo ./enforce-guix-filesystem-invariants.sh
 | Rebuilds system profile | ❌ No | ✅ Yes (optional) |
 | Use case | Quick fixes | Complete recovery |
 
-**Recommendation:** Start with `fix-iso-artifacts.sh` for quick fixes. If issues persist, use `enforce-guix-filesystem-invariants.sh` for complete recovery.
+**Recommendation:** Start with `fix-iso-artifacts.scm` for quick fixes (from the top of a checkout: `guile --no-auto-compile -s lib/fix-iso-artifacts.scm`, or `./lib/fix-iso-artifacts.scm`). If issues persist, use `enforce-guix-filesystem-invariants.sh` for complete recovery.
 
 ## 🔄 Idempotency Techniques
 

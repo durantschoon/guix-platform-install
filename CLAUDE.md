@@ -34,6 +34,7 @@ The Guix ISO terminal has limited Unicode support and will display broken charac
 - The Guile scripts the bootstrap copies to `/root` and runs on the ISO
   (`critical-scripts` in `lib/bootstrap-installer.scm`):
   `lib/clean-install.scm`, `lib/verify-guix-install.scm`, `tools/serve-logs.scm`
+- `lib/fix-iso-artifacts.scm` - Run by hand on the ISO (or an installed system)
 
 **Use instead:**
 
@@ -78,7 +79,8 @@ emitting: `lsblkTreePrefixCutset` in
 **Scope of the check:** `lib/validate-before-deploy.sh` scans
 `lib/bootstrap-installer.sh`, `lib/bootstrap-installer.scm`, the three
 `critical-scripts` (`lib/clean-install.scm`, `lib/verify-guix-install.scm`,
-`tools/serve-logs.scm`), `run-remote-steps.go`, and every `install/*.sh` *and*
+`tools/serve-logs.scm`), `lib/fix-iso-artifacts.scm`, `run-remote-steps.go`,
+and every `install/*.sh` *and*
 `install/*.go`. The `.go` half is the part that matters — the install
 directories contain no `.sh` files at all, so a `.sh`-only glob silently
 scanned one file for years. If you add a platform directory, confirm the
@@ -209,7 +211,7 @@ All installation state is managed through a shared `State` struct (in `framework
 **DO NOT use `#!/usr/bin/env bash` or `#!/bin/bash` for critical Guix target scripts** (developer tooling that runs on non-Guix hosts may use `#!/usr/bin/env bash`; see `AGENTS.md`).
 
 This applies to:
-- The bash that remains in `lib/` and runs on the ISO (`lib/bootstrap-installer.sh`, the forwarder; `lib/fix-iso-artifacts.sh`; `lib/enforce-guix-filesystem-invariants.sh`)
+- The bash that remains in `lib/` and runs on the ISO (`lib/bootstrap-installer.sh`, the forwarder; `lib/enforce-guix-filesystem-invariants.sh`)
 - All scripts in `**/install/*.sh` directories
 - Any script that needs to execute on the Guix ISO
 
@@ -226,7 +228,6 @@ Use the same path for consistency and reliability.
 
 **Examples:**
 - `lib/bootstrap-installer.sh`: `#!/run/current-system/profile/bin/bash`
-- `lib/fix-iso-artifacts.sh`: `#!/run/current-system/profile/bin/bash`
 - `lib/enforce-guix-filesystem-invariants.sh`: `#!/run/current-system/profile/bin/bash`
 - `diagnose-guix-build.sh`: `#!/run/current-system/profile/bin/bash`
 
@@ -253,7 +254,7 @@ The list is in the Bash Reduction "Status (2026-12-07)" block of `CHECKLIST.md`.
 **Examples:**
 - `lib/bootstrap-installer.scm`, `lib/clean-install.scm`,
   `lib/verify-guix-install.scm`, `lib/verify-postinstall.scm`,
-  `lib/channel-utils.scm`
+  `lib/channel-utils.scm`, `lib/fix-iso-artifacts.scm`
 - The four `*/postinstall/customize.scm` menus, `postinstall/lib.scm`, and
   recipes such as `postinstall/recipes/add/development.scm`
 - `raspberry-pi/postinstall/templates/setup-config.scm`
