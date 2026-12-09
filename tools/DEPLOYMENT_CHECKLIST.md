@@ -1,6 +1,10 @@
 # Deployment Checklist: Guile Scripts for Cloudzy
 
-## Current State
+> Historical Cloudzy deployment plan from the batch conversion. Paths and
+> commands below describe that workflow. The [Cloudzy guide](../cloudzy/README.md)
+> and [postinstall layout](../postinstall/LAYOUT.md) describe the current entry points.
+
+## State at the time of writing
 
 **Converted Scripts Available:**
 - ✅ `tools/converted-scripts/postinstall/recipes/add-development.scm`

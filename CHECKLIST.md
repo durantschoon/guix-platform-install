@@ -30,8 +30,8 @@ This checklist tracks remaining work for the guix-platform-install project.
 
 **Most Recent:**
 1. ✅ **GIPS Unified Manifest, Dependency Bootstrap & Lifecycle Targets (2026-09-08)**: Added `gips/manifest.scm` bundling all GIPS dependencies (`go-ipfs`, `rust`, `cargo`, `pkg-config`, `openssl`, `sqlite`, `guile-gcrypt`, `just`, `curl`, `jq`) with safe specification fallbacks; resolved `go-ipfs` package name disambiguation in `postinstall/recipes/add/gips.scm`; added root `Makefile` lifecycle targets (`gips-bundle`, `gips-setup`, `gips-start`, `gips-stop`, `gips-status`, `gips-push`, `gips-pull`) and corresponding `gips/justfile` recipes; and updated `docs/GIPS_MULTI_MACHINE_SYNC.md` with multi-node cloud-to-cloud peer substitute syncing.
-2. ✅ **GIPS Subsystem Merged — Stages 10 through 15 (2026-08-30)**: Complete GNU Guix IPFS Substitutes peer-to-peer substitute mirror and multi-machine sync subsystem merged on `main`. Includes Rust daemon (`gipsd`) & CLI (`gips`), Guile Scheme API `(gips api)` with full REPL parity, declarative system service `(gips service)` in `lib/guile-config-helper.scm`, multi-node disposable cloud validation harness `oracle/scripts/gips-validation-workload.scm`, personal sync recipe `postinstall/recipes/add/personal-sync.scm`, swarm telemetry & terminal live monitor (`gips monitor`), and transitive Web-of-Trust evaluation with objective cryptographic fraud proofs (`HashMismatch`, `Equivocation`). Verified by `make gips-test` (all 15 Scheme API verdicts and 4 narinfo signing verdicts hold) and `lib/validate-before-deploy.sh`.
-3. ✅ **Oracle Disposable One-Shot Remote-Compute Release — Stages 05 through 07 (2026-08-27)**: OV-6 bounded one-shot remote-compute release completed and live-accepted. Stage 05 established the versioned one-shot compute contract and execution bounds. Stage 06 introduced safe `IN_TEST` expired-run review and reaper tooling. Stage 07 packaged the one-shot release candidate with restart rehearsal. Release gate passed with live hashed computation, attributable result, and exact instance confirmed `TERMINATED`.
+2. ✅ **GIPS Subsystem Merged (2026-08-30)**: Complete GNU Guix IPFS Substitutes peer-to-peer substitute mirror and multi-machine sync subsystem merged on `main`. Includes Rust daemon (`gipsd`) & CLI (`gips`), Guile Scheme API `(gips api)` with full REPL parity, declarative system service `(gips service)` in `lib/guile-config-helper.scm`, multi-node disposable cloud validation harness `oracle/scripts/gips-validation-workload.scm`, personal sync recipe `postinstall/recipes/add/personal-sync.scm`, swarm telemetry & terminal live monitor (`gips monitor`), and transitive Web-of-Trust evaluation with objective cryptographic fraud proofs (`HashMismatch`, `Equivocation`). Verified by `make gips-test` (all 15 Scheme API verdicts and 4 narinfo signing verdicts hold) and `lib/validate-before-deploy.sh`.
+3. ✅ **Oracle Disposable One-Shot Remote-Compute Release (2026-08-27)**: OV-6 bounded one-shot remote-compute release completed and live-accepted. The release included the versioned one-shot compute contract and execution bounds, guarded `IN_TEST` expired-run review and reaper tooling, and release packaging with a restart rehearsal. Release gate passed with live hashed computation, attributable result, and exact instance confirmed `TERMINATED`.
 4. ✅ **Personal Configuration Contract — Postinstall Step One (2026-08-08)**: A platform installer stops at "the machine boots", which is correct but leaves a gap the user crossed by hand on every new machine. `postinstall/recipes/add/personal-config.scm` closes it in one command that assumes nothing is installed: `wget -qO- <raw-url> | guile --no-auto-compile -s /dev/stdin`. That pipe is only safe because every prompt reads `/dev/tty` — stdin is the script itself (verified on Guile 3.0.11). **The constraint that shaped it:** a fresh Guix System's `%base-packages` has `guile`, `wget` and `nss-certs` but **no `git`, `curl`, `gnu-make` or OpenSSH client**, so the script provisions them into the *user profile* (`guix install`, seconds, no root) rather than the system config (minutes, and on the 1 GiB Oracle micro it is what the swap file exists for). What runs is declared by a `guix-personal.scm` at the root of the user's OWN repository — no URL, username or Makefile target is hardcoded here, which is how [docs/PERSONAL_CONFIG_CONTRACT.md](docs/PERSONAL_CONFIG_CONTRACT.md) holds `CLAUDE.md`'s generic-vs-known-good line while still making step two one command. The parser rejects unknown keys **deliberately**: a lenient one drops a typo'd `(require "git")` silently, and the consequence surfaces on a machine reachable only by serial console. Two real bugs caught by its own `--self-test`: `url-host` used `(or (string-index s #\/) (string-index s #\:))`, which yields the first index that *exists* rather than the smallest, so `ssh://git@host:2222/path` returned `host:2222` — unresolvable by `ssh-keyscan`; and `"\033["` is **not an octal escape in Guile** (it reads as NUL + `"33"`, so the colour never applies and a NUL byte goes to the terminal on every message — the correct form is `"\x1b["`). 35 checks in `postinstall/tests/test-personal-config.scm`, itself Guile per the language policy.
 5. ✅ **Known-Good Artifacts Separated from the Generic Installer (2026-08-05)**: Added `known-good/`, holding configurations that demonstrably booted a real machine, captured from that machine's own `provenance-service-type` record — `configuration.scm`, `channels.scm` and `provenance`, straight out of the system closure. That is a stronger claim than the copy in someone's home directory, which drifts the moment it is edited for the next attempt; the closure's copy is immutable and is what the kernel actually booted. **Capture is time-sensitive:** a generation's provenance lives only in that generation, so `guix gc` or `delete-generations` destroys it. `known-good/capture-provenance.scm` (Guile, per the language policy — `guile-3.0-latest` is in `%base-packages`) copies the three files, refuses to overwrite an existing capture, and emits an `ATTESTATION.md` stub whose human-checkable questions stay as explicit `?` rather than a template that gets filled with "works". `--from` also captures a target mounted elsewhere, e.g. mid-install at `/mnt/guixroot`. The separation is now a rule in `CLAUDE.md`: one-machine answers (login shell, keymap, FHS shim) go to `known-good/` or `guix home`; their generalization goes to the installer as a prompt, which is the R1-R4 roadmap below.
 
@@ -67,9 +67,9 @@ This checklist tracks remaining work for the guix-platform-install project.
   permanent-loss evidence (2026-08-27; forced reconnect and guest-loss live
   gates passed; exact disposable instances terminated)
 - ✅ OV-6 bounded one-shot remote-compute release (complete; live acceptance 2026-08-27)
-  - Stage 05: versioned one-shot contract and execution bounds (merged)
-  - Stage 06: expired `IN_TEST` review/reaper (merged)
-  - Stage 07: packaging, restart rehearsal, and release candidate (merged)
+  - Versioned one-shot contract and execution bounds (merged)
+  - Expired `IN_TEST` review/reaper (merged)
+  - Packaging, restart rehearsal, and release candidate (merged)
   - Release gate passed: live hashed computation, attributable result, exact
     instance confirmed `TERMINATED`
   - Deferred post-release: retained-instance task joining and MCP facade
@@ -123,23 +123,23 @@ fixed before any data): [docs/GIPS_BENCHMARK_PROTOCOL.md](docs/GIPS_BENCHMARK_PR
   primary + three explanatory comparisons fixed in advance, attribution rule
   in protocol amendment 4. 77 offline checks. Not yet run anywhere.
 - [ ] **G1.1b DECIDED by the user 2026-09-21: discovery is real GNS, no shim (REOPENED 2026-10-05).**
-  Stage 16 updated `gips-gns` to publish via `gnunet-namestore`, and GNUnet
-  0.27.0 is installed on both VMs, **but** live inspection on 2026-10-05
-  (`HANDOFF.md` §2) found hub `gns_command` pointing to a no-op logging
+  `gips-gns` publishes via `gnunet-namestore`, and GNUnet 0.27.0 is installed
+  on both VMs. Live inspection on 2026-10-05 found hub `gns_command` pointing
+  to a no-op logging
   wrapper (`gnunet-namestore-wrapper.sh`), consumer `allow_unsigned = true`
   with a 0-byte `dummy.pub`, and no GNUnet peer connection between the two
   VMs (UDP KX reaches the hub without completing; IPv6 transport assertions).
-  Next experiment: clean IPv4-only / empty-hostlist two-peer test (`HANDOFF.md`
-  §3).
+  Next experiment: clean IPv4-only / empty-hostlist two-peer test in the
+  [Oracle validation checkpoint](docs/ORACLE_VALIDATION_CHECKPOINT.md#exact-next-action).
   *(Historical 2026-09-21 note: a full GNUnet 0.27.0 peer raised `used` memory
   from 309 to 337 MiB on the 1 GiB micro; local `gnunet-identity` +
   `gnunet-namestore -z ZONE -a -n LABEL -t TXT -V VALUE -e 1h -p` +
   `gnunet-gns -r -t TXT -u LABEL.ZONE` worked on one node. Reconcile any
-  source changes with `~/Repos/enveloped/eGIPS`.)*
+  source changes with upstream GIPS.)*
 - [ ] **G1.1b (original finding, 2026-09-21): cross-machine discovery (REOPENED 2026-10-05).**
   GNUnet 0.27.0 is now in `gips/manifest.scm` and installed on both micros,
-  but cross-machine peer discovery is still not working live (see above and
-  `HANDOFF.md` §§2–3).
+  but cross-machine peer discovery is still not working live (see above and the
+  [Oracle validation checkpoint](docs/ORACLE_VALIDATION_CHECKPOINT.md#last-update)).
 - **Open decisions ranked by how much they change the outcome (2026-09-21):**
   - HIGH, blocks everything: discovery route (G1.1b) -- real GNUnet vs a
     `gns_command` shim. **Verified 2026-09-21 on the micro:** `gnunet-gns`
@@ -169,7 +169,7 @@ fixed before any data): [docs/GIPS_BENCHMARK_PROTOCOL.md](docs/GIPS_BENCHMARK_PR
     the hostname from instance metadata, beside `metadata-ssh-keys.scm` --
     the generic image must not hardcode a name, and there is no
     `/etc/config.scm` on the guest to reconfigure from.
-  - LOW (noted): `gips/` vs `~/Repos/enveloped/eGIPS`. Checked 2026-09-21: **no Rust source
+  - LOW (noted): bundled `gips/` vs upstream GIPS. Checked 2026-09-21: **no Rust source
     differs**, so the gipsd binary is identical either way; the drift is in the
     Scheme API/service (`dashboard?` field), justfile, two docs, `test_api.scm`.
     Record the commit the binary was built from in the results; reconcile the
@@ -187,25 +187,24 @@ fixed before any data): [docs/GIPS_BENCHMARK_PROTOCOL.md](docs/GIPS_BENCHMARK_PR
   a `(service gips-service-type)` line alone cannot work yet; it should extend
   or require kubo and gnunet services; (3) `gips/guix.scm` lists `gnunet` but
   not `kubo`, and cannot build at all until `#:cargo-inputs` is real.
-- ✅ G1.1d gipsd reports what it is (2026-09-21; updated Stages 18 & 22): ChronVer by commit date +
+- ✅ G1.1d gipsd reports what it is (2026-09-21): ChronVer by commit date +
   commit/tree state + protocol versions, via `gipsd --version`,
   `gips --version` and `GET /status`; `gipsd` no longer swallows arguments
-  silently. Scheme and rationale in `gips/README.md`. Stage 18 made `gipsd`
-  honour `--config PATH` (still verify installer callers and benchmark
-  defaults agree). Stage 22 (`1ecd817`) rebuilt and deployed `gips`/`gipsd`
-  to both guests, **but** built from a copied tree without `.git`, yielding
+  silently. Scheme and rationale in `gips/README.md`. `gipsd` now honours `--config PATH` (still verify installer callers and benchmark
+  defaults agree). The rebuild (`1ecd817`) was deployed to both guests from a copied tree
+  without `.git`, yielding
   `commit unknown` (not a publishable measurement build per protocol §10;
   rebuild with `GIPS_COMMIT`/`GIPS_COMMIT_EPOCH` or from a git clone).
 - [ ] G1.2 Two live nodes, hub + consumer, with GIPS actually serving one
   substitute end to end via real GNS discovery (`guix build /gnu/store/...-hello`
   on the consumer with `--substitute-urls=http://127.0.0.1:8080` only).
-  **REOPENED 2026-10-05 (`HANDOFF.md` §2):** Stage 19's "pass" used a hand-fed
+  **REOPENED 2026-10-05:** The earlier G1.2 trial used a hand-fed
   fixed-output derivation with a no-op GNS wrapper and `allow_unsigned = true`,
   not real discovery.
 - [ ] G1.3 Cross the six boundaries in protocol section 8 on that pair
   (log format, `guix gc` coldness, `ipfs repo gc` coldness, gipsd caching,
-  publish -> fetchable, `sudo -n`). **REOPENED 2026-10-05 (`HANDOFF.md` §2):**
-  depends on honest G1.1b / G1.2; Stage 21 (G1.4 pilot) confirmed BLOCKED on
+  publish -> fetchable, `sudo -n`). **REOPENED 2026-10-05:**
+  depends on real discovery in G1.1b / G1.2. The G1.4 pilot confirmed BLOCKED on
   G1.1b.
 - [ ] G1.4 Pilot: 2 blocks of `small`; confirm every row is `ok` and rx_bytes
   is plausible for both arms
@@ -494,19 +493,19 @@ cd ~/guix-customize
 **What's Ready:**
 
 - GNOME installation uses Guile S-expression parser (no more sed!)
-- NetworkManager, SSH, and desktop services all use guile_add_service()
+- NetworkManager, SSH, and desktop services use the Guile helpers in `postinstall/lib.scm`
 - Full checksum verification via SOURCE_MANIFEST.txt
 - Platform auto-detection (framework-dual)
 - All Guile tests passing in Docker
 - Bootstrap script fixed (syntax errors, path resolution, Go detection)
 - Hash-to-words conversion requires Go (fatal error if missing)
 - Customize scripts properly resolve paths (symlink support, INSTALL_ROOT)
-- postinstall/lib.sh functions correctly use INSTALL_ROOT
-- Batch conversion tools ready for production use
+- Shared Guile postinstall helpers use `INSTALL_ROOT`
+- The earlier batch conversion tools are documented in [the tool index](tools/README.md).
 
 *(For detailed completion history, see [archive/CHECKLIST_COMPLETED.md](archive/CHECKLIST_COMPLETED.md))*
 
-**Note:** Framework-dual postinstall testing should focus on GNOME configuration workflow. See [archive/docs/POSTINSTALL_DEV.md](archive/docs/POSTINSTALL_DEV.md) for testing and development instructions.
+**Note:** Framework-dual postinstall testing should focus on GNOME configuration workflow. See the [postinstall development guide](postinstall/README.md) for the current testing and development workflow.
 
 ---
 
@@ -516,7 +515,7 @@ cd ~/guix-customize
 
 **Goal**: Automated bash-to-Guile conversion using Anthropic Batch API with comprehensive validation.
 
-**Status Summary:**
+**Status at the time of the batch conversion:**
 
 | Component | Status | Details |
 | --------- | ------ | ------- |
@@ -527,7 +526,11 @@ cd ~/guix-customize
 
 **Conversion Status:**
 
-**✅ Converted Scripts (20 total in `archive/tools/converted-scripts/`):**
+**✅ Converted scripts (20 recorded during the original batch):**
+
+The names below are from the original batch record. The remaining artifacts
+and their current paths are under [archive/tools/converted-scripts/](archive/tools/converted-scripts/).
+See [Guile Conversion](docs/GUILE_CONVERSION.md) for the current replacements.
 
 **Lib Scripts (7):**
 1. `lib_bootstrap-installer.scm` (from `lib/bootstrap-installer.sh` - 267 lines)
@@ -555,15 +558,15 @@ cd ~/guix-customize
 - ✅ `lib/common.go` updated to download `.scm` version for cloudzy platform
 - ⏳ **Testing**: Scripts deployed but not yet tested on actual Cloudzy VPS
 
-**Next Steps (Cloudzy Focus):**
+**Original follow-up (Cloudzy focus, 2025-12-18):**
 1. ⏳ **Test** converted scripts on Cloudzy VPS (verify functionality matches bash versions)
-2. ⏳ **Remove** original `.sh` files after successful testing (`postinstall/lib.sh`, `cloudzy/postinstall/customize`)
+2. ⏳ **Original removal plan:** remove `postinstall/lib.sh` and `cloudzy/postinstall/customize` after testing. Both former paths are now absent from the checkout.
 3. ⏳ **Comprehensive testing** of cloudzy installer with all `.scm` scripts
 4. ⏳ **Document** any issues found during testing
 
 **Documentation:**
 - **Best Practices**: [docs/BATCH_CONVERSION_BEST_PRACTICES.md](docs/BATCH_CONVERSION_BEST_PRACTICES.md) - Pre-conversion preparation guide
-- **Deployment Guide**: [tools/DEPLOYMENT_CHECKLIST.md](tools/DEPLOYMENT_CHECKLIST.md) - Steps to deploy converted scripts
+- **Historical Deployment Plan**: [tools/DEPLOYMENT_CHECKLIST.md](tools/DEPLOYMENT_CHECKLIST.md)
 
 **Why Parallel**: Can be developed independently while framework-dual testing proceeds. Low risk, high value for future script migrations.
 
@@ -728,7 +731,7 @@ cd ~/guix-customize
      - May need to handle Oracle Cloud's specific EFI partition requirements
      - Verify EFI partition detection works correctly in Oracle Cloud environment
 
-  3. **Network Configuration** (`cloudzy/install/03-config.go`, `postinstall/customize`):
+  3. **Network Configuration** (`cloudzy/install/03-config.go`, `cloudzy/postinstall/customize.scm`):
      - Oracle Cloud uses different network interface naming (may be `ens3` instead of `eth0`)
      - May need Oracle Cloud-specific network service configuration
      - Consider Oracle Cloud's cloud-init integration (if applicable)
@@ -845,7 +848,7 @@ a hardware fingerprint and subscribe to profiles matching it. The blocker is
 trust, and it is harder than for substitutes: a substitute is a verifiable
 build of a package you chose, while a profile is arbitrary config you have not
 read. Matching hardware implies no trust whatsoever. Radicle signed refs and
-the stage-18 auth work are the primitives; the policy question is unanswered.
+GIPS authentication for mutating endpoints are the primitives; the policy question is unanswered.
 
 **Smallest first step:** a channel with exactly one module,
 `(framework 13 amd)`, carrying the fixes already proven on `geeeks` (gfx1152
@@ -899,20 +902,19 @@ everyone**.
 |---|---|---|
 | 2. Publish one generic image (release + checksum, import from URL) | Small | ✅ **DONE** 2026-08-11 |
 | 3. Console-only path (no CLI, no Guix — docs + screenshots) | Small | Walkthrough written 2026-12-06 ([docs/ORACLE_NEWCOMER_WALKTHROUGH.md](docs/ORACLE_NEWCOMER_WALKTHROUGH.md)); open: screenshots, a newcomer run, per-OS versions for macOS / Windows / Linux ([capture plan](web/screenshots/PER_OS_CAPTURE.md)) |
-| 4. Preferences at first boot (hostname, timezone, shell, user) | Medium | ✅ **DONE** (stage 03) |
-| 5. Capacity handling | Small | ✅ **DONE** (stage 01) — reasoned, never seen a real refusal |
-| 6. Web UI to show friends | Medium | ✅ **DONE** presentation-only (stage 02) — marks step 3's screenshot gap |
+| 4. Preferences at first boot (hostname, timezone, shell, user) | Medium | ✅ **DONE** |
+| 5. Capacity handling | Small | ✅ **DONE** — reasoned, never seen a real refusal |
+| 6. Web UI to show friends | Medium | ✅ **DONE** presentation-only — marks step 3's screenshot gap |
 
-**On step 4:** `oracle-image.scm` hardcodes `%user-name`, `%host-name`,
-`%timezone` and locale. With a shared image these *must* move to first
+**Original scoping note for step 4:** `oracle-image.scm` hardcoded `%user-name`, `%host-name`,
+`%timezone` and locale. The shared-image design called for moving these to first
 boot — you cannot bake a stranger's timezone into an image everyone downloads.
 Note **R1 below does not help here**: it targets framework-dual's Go generator,
 and oracle is a separate Guile path. Oracle's preferences are closer in shape to
 the personal-config contract.
 
-**On step 6 (web UI):** scope it before building. A *presentation-only* page
-(explains the steps, generates commands to paste, links the image) is most of
-the value at a fraction of the risk. Anything that **launches** OCI resources
+**Original scoping note for step 6 (web UI):** the presentation-only page
+explains the steps, generates commands to paste, and links the image. Anything that **launches** OCI resources
 needs the visitor's credentials — do not build a service that accepts other
 people's OCI API keys; generate a config they run locally, or lean on OCI's own
 console.

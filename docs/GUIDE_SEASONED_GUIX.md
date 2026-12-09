@@ -429,7 +429,9 @@ export CHANNELS_PATH="/path/to/wingolog-channels.scm"
 ./lib/enforce-guix-filesystem-invariants.sh
 ```
 
-See [AUTOMATION_ANALYSIS.md](../archive/docs/AUTOMATION_ANALYSIS.md) for complete details.
+See the [invariant-enforcement script](../lib/enforce-guix-filesystem-invariants.sh)
+and the [recovery notes](INSTALLATION_KNOWLEDGE.md) for current behavior. The
+[automation analysis](../archive/docs/AUTOMATION_ANALYSIS.md) records the original design.
 
 ---
 

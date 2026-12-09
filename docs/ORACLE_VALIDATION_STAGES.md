@@ -1,9 +1,7 @@
 # Oracle validation staged work plan
 
 These `OV-*` stages are the canonical execution order for the disposable OCI
-validator.  They are distinct from the repository-wide delegated stages
-(whose working records are not kept in this repository) and from the validator's user-facing `Stage 0` probe and
-`Stage 1` one-shot command names.
+validator.  The validator uses `Stage 0` for the probe and `Stage 1` for the one-shot command.
 
 Only one `OV-*` stage is active at a time.  Every live action updates
 `ORACLE_VALIDATION_CHECKPOINT.md`.  Live artifacts follow
@@ -191,15 +189,15 @@ instance. Retaining an instance for later tasks and exposing MCP tools are
 post-release work, but this release must not conflate instance, execution, and
 source identities in a way that blocks them.
 
-The repository-wide stage sequence implements OV-6:
+OV-6 delivered three pieces:
 
-1. **Stage 05 — bounded one-shot contract.** Freeze versioned request, status,
+1. **Bounded one-shot contract.** Freeze versioned request, status,
    and result shapes; keep instance/execution/source identities distinct; add
    duration, output, shape, and command policy with fail-closed parsing.
-2. **Stage 06 — expired-resource lifecycle.** Add read-only stale-run review,
+2. **Expired-resource lifecycle.** Add read-only stale-run review,
    then an explicit reaper that can act only through the OV-3 fresh ownership
    gate. Expiry selects candidates; it never grants deletion authority.
-3. **Stage 07 — release candidate (complete).** Package the non-interactive entry point,
+3. **Release candidate (complete).** Package the non-interactive entry point,
    document human and coding-agent use, complete restart-from-checkpoint
    rehearsal, and prepare the live acceptance checklist.
 
@@ -210,10 +208,10 @@ human/coordinator gate, not delegated implementation.
 
 Post-release, explicitly not OV-6 blockers:
 
-- **Stage 08 — retained instance.** Multiple explicitly hashed executions may
+- **Retained instance.** Multiple explicitly hashed executions may
   join one instance without result misattribution, reusing OV-6's request,
   result, checkpoint, and evidence schemas plus the OV-3 ownership gate.
-- **Stage 09 — MCP facade.** Typed create/run/status/logs/handoff/terminate
+- **MCP facade.** Typed create/run/status/logs/handoff/terminate
   tools wrap the proven controller and its exact-run evidence; the facade adds
   no cloud authority and introduces no third-party credential-accepting
   service.

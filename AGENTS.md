@@ -4,14 +4,13 @@ Orientation for any AI agent working in this repository. Vendor-neutral: the
 rules below apply whichever assistant you are.
 
 **Current-state snapshot refreshed 2026-10-05.** Anything about *current state* rots; the "Conventions"
-section does not. When they disagree, trust `HANDOFF.md`, `git log`, and `CHECKLIST.md` over
-this file, and fix this file.
+section does not. When they disagree, consult `git log`, `CHECKLIST.md`, and
+the Oracle validation checkpoint, then update this file.
 
 ## Read in this order
 
 | Read | For |
 |---|---|
-| **`HANDOFF.md`** | Live VM state, measured blockers, and open user decisions (sequestered at `../process/HANDOFF.md`, symlinked here). |
 | **`CLAUDE.md`** | The full operating rules. Despite the name these are **not Claude-specific** — language policy, shebang paths, ASCII constraints, testing workflow. Read it before writing code. |
 | **`CHECKLIST.md`** | What is done and what is next. The five most recent completions are at the top; older ones are in `archive/CHECKLIST_COMPLETED.md`. |
 | **`docs/ORACLE_VALIDATION_CHECKPOINT.md`** | The live-cloud restart point, current evidence boundary, and exact next action. |
@@ -33,16 +32,14 @@ Oracle Cloud, configured the way they like.
   accessed with a key supplied only through OCI metadata. The one-shot remote
   validator has live pass/fail, reconnect/replay, telemetry, permanent-loss,
   ownership-gate, and exact-instance cleanup evidence.
-- **Done**: OV-6, the bounded one-shot remote-compute release (Stages 05–07 merged;
-  live acceptance passed with attributable hashed computation and exact instance
-  confirmed `TERMINATED`).
+- **Done**: OV-6, the bounded one-shot remote-compute release. Live acceptance
+  passed with attributable hashed computation and the exact instance confirmed `TERMINATED` (2026-08-27).
 - **Done**: GIPS (GNU Guix IPFS Package Substitutes) peer-to-peer substitute mirror
-  and multi-machine sync subsystem (Stages 10–15 merged; includes Rust daemon/CLI,
+  and multi-machine sync subsystem (includes Rust daemon/CLI,
   Guile Scheme API with REPL parity, declarative `(gips service)` system service,
   disposable cloud validation harness, personal sync recipe, telemetry monitor,
   and transitive Web-of-Trust with cryptographic fraud proof gossip).
-- **In flight / Planned next**: Retained-instance multi-execution identity (Stage 08)
-  and MCP tool facade (Stage 09).
+- **Deferred after OV-6**: Retained-instance multi-execution identity and an MCP tool facade.
 - **Near-term goal (set 2026-09-20)**: a convincing, paired, cold-cache timing
   comparison of GIPS against the central substitute servers on Oracle, then
   local models on the same machines. Protocol:
@@ -52,11 +49,11 @@ Oracle Cloud, configured the way they like.
   *time-to-available* (subscribe -> mirrored -> installed), with plain
   `guix publish` control arms for the compression confound (protocol
   amendments 2-4). **Current blocker (G1.1b):** GNUnet 0.27.0 is installed on
-  both VMs and Stage 16 updated `gips-gns` to use `gnunet-namestore`, but live
+  both VMs and `gips-gns` now uses `gnunet-namestore`, but live
   cross-machine discovery is still not working (hub `gns_command` is a no-op
   wrapper, consumer has `allow_unsigned = true` with 0-byte `dummy.pub`, and
-  the two GNUnet 0.27.0 peers have not completed UDP KX). See `HANDOFF.md`
-  §§2–3 for the next two-peer experiment. Then G1.2: one substitute served end
+  the two GNUnet 0.27.0 peers have not completed UDP KX). The next two-peer
+  experiment is in the [Oracle validation checkpoint](docs/ORACLE_VALIDATION_CHECKPOINT.md#exact-next-action). Then G1.2: one substitute served end
   to end via real GNS discovery.
 - **Live Oracle inventory (read-only query, 2026-09-20)**: both Always Free
   micro slots are used by running Guix guests `guix-oracle-minius-02` and
@@ -121,12 +118,11 @@ portable offline Oracle suites (capacity, validation, GIPS cloud validation,
 GIPS benchmark); `make oracle-test-all` adds preferences and
 image evaluation and therefore requires Guix.
 
-Inherited state, not your breakage: about 15 validation warnings. On a
-Guix-capable environment, `run-tests.sh` reports 14/14 converted-script tests
-failing; those are auto-generated, have never passed, and are deliberately
-non-gating. On macOS it currently exits 2 earlier because `(guix read-print)`
-is unavailable, then exposes the known `return`-outside-function bug. Do not
-"fix" either as part of unrelated work.
+The historical macOS run exited 2 when `(guix read-print)` was unavailable
+and exposed a `return`-outside-function bug. The converted-script test block
+checks for `tools/converted-scripts/` before running. A standalone checkout
+skips the block because the generated scripts are in
+`archive/tools/converted-scripts/`.
 
 ## When to verify instead of trust
 
@@ -172,7 +168,7 @@ actually diagnosable. Ask before running it: *if this fails, what will I know?*
 
 **A report is a claim; a diff and a rerun are evidence.** When a subagent says
 its work is clean, check the changed files against its allow-list, read the
-diff, and re-run the gates yourself in its worktree. One stage's report was
+diff, and re-run the gates yourself in its worktree. One implementation report was
 accurate and still understated what it had done — it had also fixed two latent
 bugs that would have silently dropped a NetworkManager DNS block.
 

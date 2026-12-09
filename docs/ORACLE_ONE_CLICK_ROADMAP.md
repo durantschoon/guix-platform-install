@@ -218,7 +218,7 @@ R1 — likely the same prompt-and-apply mechanism.
 
 Minimum useful set: hostname, timezone, login shell, user name.
 
-## Step 5 — Capacity handling (DONE, stage 01)
+## Step 5 — Capacity handling (DONE)
 
 `04-deploy.scm` now classifies launch failures (`capacity` / `limit` / `other` /
 `none`), walks the remaining availability domains on a capacity refusal — a
@@ -237,7 +237,7 @@ which is not staged.
 
 ## Step 6 — Web UI
 
-**Status: presentation-only version DONE** (`web/index.html`, stage 02). The
+**Status: presentation-only version DONE** (`web/index.html`). The
 scope question below is therefore settled in favour of the first bullet: the
 page explains the flow, shows the commands, links the docs, and deploys
 nothing. It has no form, input, or textarea anywhere in it, and makes no
@@ -265,8 +265,8 @@ authenticated UI.
 ## Step 7 — GIPS Integration & Dual-Image Strategy (Planned)
 
 GNU Guix IPFS Package Substitutes (GIPS) provides peer-to-peer substitute
-distribution and multi-machine package cache synchronization. Stages 10–15
-merged the daemon, CLI, declarative service, and validation harness on `main`.
+distribution and multi-machine package cache synchronization. The daemon, CLI,
+declarative service, and validation harness are on `main`.
 
 Now that the baseline generic image workflow is proven, GIPS integration proceeds
 in three deliberate phases:
@@ -299,7 +299,7 @@ in three deliberate phases:
 | 2. Publish generic image | Small | ✅ **DONE** 2026-08-11 — released, imported, launched, verified keyless |
 | 3. Console-only path docs | Small | **UNBLOCKED — the only step left for 1.0** |
 | 4. Preferences at first boot | Medium | **DONE** — first-boot preferences implemented |
-| 5. Capacity handling | Small | **DONE** — stage 01; reasoned, never seen a real refusal |
+| 5. Capacity handling | Small | **DONE** — reasoned, never seen a real refusal |
 | 6. Web UI (presentation) | Medium | **DONE** — `web/index.html`; accurately marks step 3's screenshot gap |
 | 7. GIPS Live Testing & Dual Image | Medium | Step 3 & live recipe validation on retained instance |
 

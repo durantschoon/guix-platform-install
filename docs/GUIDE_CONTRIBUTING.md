@@ -72,11 +72,8 @@ guix-platform-install/
 
 **Key Principle:** Use Guile for all config.scm manipulation to ensure proper S-expression parsing.
 
-**Example:**
-```bash
-# Add a service using Guile S-expression parser
-guile_add_service "(gnu services desktop)" "(service gnome-desktop-service-type)"
-```
+For examples of config changes from a recipe, see the [shared postinstall
+helpers](../postinstall/lib.scm) and the [postinstall development guide](../postinstall/README.md).
 
 ### Guile Conversion Strategy
 
@@ -86,10 +83,8 @@ guile_add_service "(gnu services desktop)" "(service gnome-desktop-service-type)
   - Testing converted scripts
   - Common patterns
 
-**Batch Conversion:**
-- See [Batch Conversion Tools](../tools/README.md) for automated conversion workflow
-- Uses Anthropic Batch API for cost-effective conversion
-- See [Batch Conversion Best Practices](BATCH_CONVERSION_BEST_PRACTICES.md) for workflow
+The original conversion used the Anthropic Batch API. Its generated output
+and usage notes are in the [archive](../archive/README.md).
 
 ---
 
@@ -147,8 +142,8 @@ guile_add_service "(gnu services desktop)" "(service gnome-desktop-service-type)
 # Run all tests
 ./run-tests.sh
 
-# Run specific test file
-go test ./lib/common_test.go
+# Run the shared library tests
+go test ./lib
 ```
 
 **Docker Testing:**
@@ -182,21 +177,10 @@ See [Testing Guide](TESTING.md) for complete details.
 - Use git commit messages with time estimates
 - Track what took longest for future planning
 
-### Batch Conversion
+### Batch Conversion Retrospective
 
-- **[Batch Conversion Best Practices](BATCH_CONVERSION_BEST_PRACTICES.md)** - Conversion workflow
-  - Pre-conversion preparation
-  - Structured comments
-  - Validation
-  - Review process
-
-**Workflow:**
-1. Add structured comments to bash scripts
-2. Generate batch conversion requests
-3. Submit to Anthropic Batch API
-4. Retrieve and review results
-5. Test converted scripts
-6. Deploy to production
+[Batch Conversion Best Practices](BATCH_CONVERSION_BEST_PRACTICES.md) records
+the preparation, validation, and review used in the completed conversion.
 
 ### AI Assistant Notes
 
@@ -216,36 +200,10 @@ See [Testing Guide](TESTING.md) for complete details.
 
 ## Tools
 
-### Batch Conversion Tools
-
-- **[Batch Conversion Tools](../tools/README.md)** - Automated bash-to-Guile conversion
-  - Generate batch requests
-  - Submit to Anthropic API
-  - Retrieve and extract results
-  - Review and test conversions
-
-**Quick Start:**
-```bash
-# Verify setup
-./tools/verify-setup.sh
-
-# Generate batch requests
-./tools/generate-batch-conversion.sh
-
-# Submit batch
-./tools/submit-batch.sh
-
-# Check status
-./tools/check-batch-status.sh <batch-id>
-
-# Retrieve results
-./tools/retrieve-batch.sh <batch-id>
-```
-
-### Deployment Tools
-
-- **[Deployment Checklist](../tools/DEPLOYMENT_CHECKLIST.md)** - Deployment process
-- **[Generalization Plan](../tools/GENERALIZATION_PLAN.md)** - Generalization strategy
+The [tool index](../tools/README.md) lists log serving and boot diagnostics,
+along with the dormant conversion tools. The [deployment checklist](../tools/DEPLOYMENT_CHECKLIST.md)
+and [generalization plan](../tools/GENERALIZATION_PLAN.md) document the earlier
+batch-conversion system.
 
 ---
 
@@ -267,7 +225,7 @@ See [Testing Guide](TESTING.md) for complete details.
 
 ### Guile Scripts
 
-- Use `#!/run/current-system/profile/bin/guile --no-auto-compile -s` shebang
+- Use the [Guile meta-switch shebang](../AGENTS.md#conventions-that-are-load-bearing) for directly executable scripts
 - Include all required `use-modules`
 - Follow naming conventions (?, !, ->)
 - Add comments explaining complex conversions

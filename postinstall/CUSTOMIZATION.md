@@ -343,7 +343,7 @@ Each recipe will ask if you want to import an existing configuration from a Git 
 - Provide your dotfiles repo URL to import automatically during setup
 - Skip import and do it manually later
 
-For detailed import instructions, see: `~/guix-customize/EMACS_IMPORT_GUIDE.md`
+For detailed import instructions, see the [Emacs Import Guide](EMACS_IMPORT_GUIDE.md).
 
 **Example: Importing Doom Emacs config**
 

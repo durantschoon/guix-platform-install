@@ -25,7 +25,7 @@ GIPS operates on a model of **local accountability, global amplification**:
 - **No Collective Capital Punishment**: Penalties are bounded and evidence-gated.
 - **Evidence Over Fiat**: Fraud proofs must be portable, independently-verifiable, and explicitly stripped of client-identifying metadata (IPs, timing) to protect the requester's privacy.
 
-## 4. Implemented Trust Architecture (Stages 39–41)
+## 4. Implemented Trust Architecture
 
 GIPS implements the complete decentralized Web-of-Trust and Sybil-containment stack:
 
@@ -62,7 +62,7 @@ GIPS implements the complete decentralized Web-of-Trust and Sybil-containment st
      - `POST /fraud-proof/submit` & `GET /fraud-proof/list`: Ingests and lists cryptographic revocations.
    - Full Scheme REPL parity: `(gips-trust-evaluate ...)`, `(gips-vouch-ingest ...)`, `(gips-fraud-proof-...)`.
 
-5. **Automated Gossip Propagation for Vouches & Fraud Proofs (Stage 43)**:
+5. **Automated Gossip Propagation for Vouches & Fraud Proofs**:
    - **PubSub Broadcasting**: When a peer node ingests a valid delegation chain (`POST /vouch/ingest`) or receives an objective fraud proof (`POST /fraud-proof/submit`), the daemon automatically broadcasts the payload to dedicated IPFS PubSub topics:
      - `gips.vouch.v1`: Gossip stream for attenuable capability delegation chains.
      - `gips.fraud.v1`: Gossip stream for objective mathematical fraud proofs.

@@ -5,7 +5,7 @@ should be able to resume from this file without relying on chat history.
 
 ## Last update
 
-- 2026-10-05 (live audit of both Oracle VMs; see `HANDOFF.md` §§2–3):
+- 2026-10-05 (live audit of both Oracle VMs):
   - Both Always Free micros (`guix-oracle-minius-02` hub, `guix-oracle-z5-02`
     consumer) are running `gipsd 2026.09.21 (commit unknown)`, `ipfs daemon`,
     and GNUnet **0.27.0** (25 services). `/status` answers on `127.0.0.1:8080`.
@@ -13,9 +13,9 @@ should be able to resume from this file without relying on chat history.
     logging wrapper (`gnunet-namestore-wrapper.sh`), consumer has
     `[trust] allow_unsigned = true` with a 0-byte `dummy.pub`, and the two
     GNUnet 0.27.0 peers have no live peer connection (UDP KX reaches the hub
-    without completing; IPv6 transport assertions). Stage 19's G1.2 "pass" used
-    a hand-fed fixed-output derivation rather than real GNS discovery; Stage 21
-    (G1.4 pilot) is BLOCKED on G1.1b.
+    without completing; IPv6 transport assertions). The G1.2 trial used
+    a hand-fed fixed-output derivation in place of real GNS discovery. The
+    G1.4 pilot is BLOCKED on G1.1b.
   - The deployed `gipsd` reports `commit unknown` (built from a copied tree
     without `.git`); rebuild from a git clone or with
     `GIPS_COMMIT`/`GIPS_COMMIT_EPOCH` before any publishable benchmark run.
@@ -118,35 +118,30 @@ should be able to resume from this file without relying on chat history.
   `ocid1.instance.oc1.iad.anuwcljth2vmswacpmxcscbusrjrqnowpg4pbfeqdb32tf6bsbav4hcvag5a`
   is `TERMINATED`. Two earlier diagnostic runs used files outside the guest
   transfer boundary; both failed as command-failure and terminated cleanly.
-  OV-6 is complete. Retained-instance execution and MCP tools remain deferred
-  to stages 08-09.
+  OV-6 is complete. Retained-instance execution and MCP tools remain deferred.
 
-- 2026-08-27: Stage 05 is merged as `876c35b` and the Stage 06 prompt is
-  committed as `1f3d2ea`. The next implementation unit is Stage 06: add a
-  read-only expired-run review and an explicit, fail-closed `IN_TEST` reaper.
-  This is offline implementation work; no live-cloud action is authorized by
-  the stage. Stage 07 remains the packaging and release-candidate stage.
+- 2026-08-27: The versioned one-shot contract merged as `876c35b`. The next
+  offline work was a read-only expired-run review and an explicit, fail-closed
+  `IN_TEST` reaper, followed by packaging the release candidate.
 
-- 2026-08-27: Stage 06 was independently reviewed, merged, and its source
-  manifest regenerated (`f866007`). The next implementation unit is Stage 07:
-  package the bounded one-shot controller, rehearse restart from checkpoint,
-  and prepare the live release-acceptance checklist. No live action is implied
-  by the implementation stage.
+- 2026-08-27: The expired-run review and reaper were independently reviewed
+  and merged. The source manifest was regenerated (`f866007`). Next came
+  offline packaging of the bounded one-shot controller, restart rehearsal,
+  and preparation of the live release-acceptance checklist.
 
-- 2026-08-27: Stage 07 was independently reviewed, merged, and its source
-  manifest regenerated (`046d9eb`). Offline packaging and restart rehearsal
-  passed 105 Oracle checks. The implementation stages are complete; the next
-  step is the human-authorized live OV-6 release-acceptance run. No live cloud
-  action has been taken by Stage 07.
+- 2026-08-27: The one-shot release candidate was independently reviewed and
+  merged. The source manifest was regenerated (`046d9eb`). Offline packaging
+  and restart rehearsal passed 105 Oracle checks. The next step was the
+  human-authorized live OV-6 release-acceptance run.
 
 - 2026-08-27: OV-6 was narrowed to a releasable one-shot remote-compute
-  milestone. Repository stages 05-07 deliver the versioned bounded contract,
-  expired-resource lifecycle, and release candidate. Retained-instance task
-  joining and MCP tools are deferred to stages 08-09, while stages 05-07 keep
-  instance, execution, and source identities distinct. The context audit also
+  milestone. It delivers the versioned bounded contract, expired-resource
+  lifecycle, and release candidate. It also keeps instance, execution, and
+  source identities distinct for deferred retained-instance task joining and
+  MCP tools. The context audit also
   repaired stale OV-2/OV-5 claims and regenerated a manifest stale for three
   previously committed files. Validation passes 6/15/0 over 78 files with a
-  sandbox-safe Go cache. Host `./run-tests.sh` exits 2 at the stage-04
+  sandbox-safe Go cache. Host `./run-tests.sh` exits 2 at the
   `(guix read-print)` dependency, then hits the known `return`-outside-function
   bug; run the Guix-dependent suites in a Guix-capable environment.
 
@@ -173,8 +168,7 @@ should be able to resume from this file without relying on chat history.
 
 ## Live resources
 
-Current Always Free micro inventory (verified 2026-10-05; see `HANDOFF.md` §1
-for connection details):
+Current Always Free micro inventory (verified 2026-10-05; see the 2026-09-21 SSH probes under [Last update](#last-update)):
 
 - `guix-oracle-minius-02`
   - Shape: `VM.Standard.E2.1.Micro`
@@ -251,20 +245,20 @@ authorize unattended mutation or destruction.
 ## Exact next action
 
 1. **Confirm single-session VM ownership** before touching `guix-oracle-minius-02`
-   or `guix-oracle-z5-02` (`HANDOFF.md` §4).
-2. **Run the clean two-peer GNUnet 0.27.0 experiment (`HANDOFF.md` §3):**
+   or `guix-oracle-z5-02`.
+2. **Run the clean two-peer GNUnet 0.27.0 experiment:**
    apply `hostlist OPTIONS=""`, `hostlist SERVERS=""`, `nat DISABLEV6=YES`,
    `communicator-tcp/udp DISABLE_V6=YES`, fresh `peerstore`, and bidirectional
    HELLO import on the consumer (matching the hub), then check `gnunet-core`
    on both. If two peers on one `/24` still cannot connect, revisit the "real
    GNS" decision with the user.
 3. Once G1.1b is resolved, re-verify G1.2 and G1.3 with real GNS discovery and
-   trust enabled before re-running G1.4 (Stage 21 pilot).
+   trust enabled before re-running the G1.4 pilot.
 
 *(Completed prior milestones: OV-3 ownership gate, OV-4/OV-5 telemetry and
 permanent-loss live gates, and OV-6 bounded one-shot remote-compute release
 all passed live acceptance by 2026-08-27. Retained-instance task joining and
-an MCP facade remain deferred to stages 08–09.)*
+an MCP facade remain deferred.)*
 
 Preferred build entry point remains `make oracle-build-generic`; use an explicit
 `BUILD_NAME` for each diagnostic generation so prior artifacts remain intact.
@@ -273,8 +267,7 @@ Preferred build entry point remains `make oracle-build-generic`; use an explicit
 
 The Stage 0/1 controller, OV-3 ownership gate, and OV-5 telemetry work are
 committed on `main`. Run `git status --short` before editing and preserve any
-new changes. Stage prompts are committed before executor launch; forecast
-plaintext remains sealed until merge or abandonment.
+new changes.
 
 Standing workflow rule: watch for repeated actions and approval prompts.  Turn
 them into narrow tested scripts or Make targets where useful, and request
@@ -392,12 +385,12 @@ artifact changes.  Never place OCI credentials or private-key paths there.
 - 2026-08-25 23:05-23:25 EDT: built, structurally verified, uploaded, and
   imported OV-3 with explicit runtime lookup and serial-visible boundaries.
   Added resumable image import and historical prediction/actual timing tooling.
-- 2026-09-29: G1.2 Live End-to-End Substitute Verification (Stage 19) — **INVALIDATED 2026-10-05 (`HANDOFF.md` §2):**
+- 2026-09-29: G1.2 Live End-to-End Substitute Verification — **INVALIDATED 2026-10-05:**
   The Hub (`minius-02`) and Consumer (`z5-02`) synced a hand-fed Fixed-Output Derivation (FOD), **not** real GNS discovery (hub `gns_command` was a no-op logging wrapper and consumer had `allow_unsigned = true` with a 0-byte `dummy.pub`). Reopened in `CHECKLIST.md`.
-- 2026-09-29: G1.3 Cross Benchmark Boundaries (Stage 20) — **REOPENED 2026-10-05 (`HANDOFF.md` §2):**
-  Individual boundary probes (`guix gc`, `ipfs repo gc`, `gipsd` DB wipe, `sudo -n`) ran, but end-to-end discovery/fetchability depended on the invalidated Stage 19 setup. Reopened pending G1.1b/G1.2.
-- 2026-09-30: Stage 21 (G1.4 Benchmark Pilot Run) was halted during Consumer `preflight`.
+- 2026-09-29: G1.3 Cross Benchmark Boundaries — **REOPENED 2026-10-05:**
+  Individual boundary probes (`guix gc`, `ipfs repo gc`, `gipsd` DB wipe, `sudo -n`) ran, but end-to-end discovery/fetchability depended on the invalidated G1.2 setup. Reopened pending G1.1b/G1.2.
+- 2026-09-30: The G1.4 benchmark pilot was halted during Consumer `preflight`.
   - The `preflight` command failed for `gips` (`0/22 narinfos available`).
   - Analysis showed that `hub-prepare` relies on `gips publish` which still calls GNS with type `65536`, and `gnunet-gns` is completely missing from the Consumer (G1.1b blocker).
   - The Consumer's `gns_wrapper.sh` also only uses `head -n 1`, meaning it could never resolve multiple items appended to `bench.gnu`.
-  - Execution was halted as instructed (`STOP and ask if any rows fail`) and reported in `stage-21-REPORT.md`.
+  - Execution stopped when a preflight row failed.

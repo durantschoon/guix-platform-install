@@ -2,10 +2,10 @@
 
 <!-- markdownlint-disable MD013 -->
 
-**Document Version:** 1.1 (Security Roadmap Stages 13–21 shipped; updated 2026-08-18 for the Guix-native signing work of stages 29–30)
+**Document Version:** 1.1 (updated 2026-08-18 for Guix-native narinfo signing and key authorization)
 **Target Audience:** Early Adopters & System Operators
 
-This document outlines the residual risks for early adopters operating the Guix IPFS Peer-to-Peer Substitute (GIPS) network, **with the security roadmap (Stages 13–21) shipped**. While the hardened design provides strong content integrity and fail-closed trust, GIPS operates in a decentralized, adversarial environment where certain trade-offs are intentional.
+This document outlines the residual risks for early adopters operating the Guix IPFS Peer-to-Peer Substitute (GIPS) network, **with the security controls described below**. While the hardened design provides strong content integrity and fail-closed trust, GIPS operates in a decentralized, adversarial environment where certain trade-offs are intentional.
 
 ## 1. What You Can Trust (The Guarantees)
 
@@ -50,7 +50,7 @@ While attackers cannot *forge* packages (due to signatures), they can attempt to
 
 ### E. Manual Key Ceremony (Operational Friction)
 
-GIPS can now sign served narinfos in stock-Guix format: `gips key generate-guix` produces a `guix publish`-style key, and after a one-time `guix archive --authorize` an unmodified `guix-daemon` verifies GIPS substitutes natively (the original "Phased Crypto" gap from Stage 22 was closed by stages 29–30).
+GIPS can now sign served narinfos in stock-Guix format: `gips key generate-guix` produces a `guix publish`-style key, and after a one-time `guix archive --authorize` an unmodified `guix-daemon` verifies GIPS substitutes natively, closing the original "Phased Crypto" interoperability gap.
 
 - **The Risk:** Everything *around* the key is still manual. The public key is copied and authorized by hand on every consumer machine — there is no key distribution over GNS, no rotation, and no revocation (see B). A mistake in that ceremony (authorizing the wrong key, or forgetting a machine) either silently rejects your substitutes (fall back to source builds) or trusts a key you did not intend.
 

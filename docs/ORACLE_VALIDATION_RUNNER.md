@@ -26,7 +26,7 @@ The local controller launches the instance, sends an exact source snapshot,
 runs a declared command, incrementally saves output on the local machine,
 collects a result, and terminates the instance.
 
-## Stage 07 one-shot entry point
+## One-shot release entry point
 
 The release-facing, non-interactive wrapper is the `oracle-run` Make target.
 It keeps every cloud resource and guest command explicit while preserving the
@@ -34,7 +34,7 @@ controller's bounded policy and guarded cleanup:
 
 ```sh
 make oracle-run IMAGE_ID=ocid1.image... SUBNET_ID=ocid1.subnet... \
-  SOURCE="$PWD" COMMAND='sha256sum known-good/provenance'
+  SOURCE="$PWD" COMMAND='sha256sum SOURCE_MANIFEST.txt' YES=--yes
 ```
 
 `YES=--yes` is required for unattended use; it does not bypass ownership
@@ -44,12 +44,13 @@ telemetry, lifecycle, and console evidence. `make oracle-resume-check
 RUN_DIR=...` is a read-only exact-checkpoint inspection for a restart rehearsal.
 Only non-terminal `IN_TEST` checkpoints with the caller-supplied exact run,
 execution, and instance identities are eligible; terminal, handed-off,
-malformed, or ambiguous records are refused. This stage rehearses that
-decision offline; it does not claim a live restart or OV-6 completion.
+malformed, or ambiguous records are refused. The checkpoint rehearsal
+verified this decision offline. The [2026-08-27 checkpoint](ORACLE_VALIDATION_CHECKPOINT.md#last-update)
+records the later live OV-6 acceptance run.
 
-### GIPS Substitute Cloud Validation Workload (Stage 12)
+### GIPS Substitute Cloud Validation Workload
 
-Stage 12 defines a reproducible validation workload (`oracle/scripts/gips-validation-workload.scm`) that validates GIPS Scheme APIs, Narinfo Ed25519 signing, and post-install recipes in disposable cloud instances:
+The GIPS harness defines a reproducible validation workload (`oracle/scripts/gips-validation-workload.scm`) that validates GIPS Scheme APIs, Narinfo Ed25519 signing, and post-install recipes in disposable cloud instances:
 
 ```sh
 make oracle-run IMAGE_ID=ocid1.image... SUBNET_ID=ocid1.subnet... \

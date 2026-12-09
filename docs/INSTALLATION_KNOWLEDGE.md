@@ -2452,8 +2452,8 @@ ls -lh /mnt/boot/
 
 ### Related Code
 
-- **Implementation:** [lib/common.go:1120-1268](../lib/common.go#L1120) - `RunGuixSystemInit()`
-- **Verification:** [lib/common.go:1470-1618](../lib/common.go#L1470) - `VerifyAndRecoverKernelFiles()`
+- **Implementation:** [RunGuixSystemInit()](../lib/common.go#L1316)
+- **Verification:** [VerifyAndRecoverKernelFiles()](../lib/common.go#L2908)
 - **Called by:** framework/install/04-system-init.go, framework-dual/install/04-system-init.go
 
 ### Future Investigation
@@ -2470,7 +2470,7 @@ For now, the workaround is reliable and automatically recovers from failures.
 ### Platform-Specific vs Shared Code
 
 - **Platform-specific code**: Goes in `{platform}/install/*.go` files
-  - Example: `framework-dual/install/01-partition.go`
+  - Example: `framework-dual/install/01-partition-check.go`
   - Contains logic unique to that platform (partition layout, hardware detection, etc.)
 
 - **Shared code for all platforms**: Goes in `lib/common.go`

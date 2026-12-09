@@ -1,14 +1,14 @@
 # Documentation Paths Analysis
 
-This document categorizes all markdown files in the repository and recommends documentation paths.
+This document maps the repository’s main guides to their audiences.
 
-## Current Paths
+## Documentation Paths
 
 1. **🚀 New to Guix** - Beginners guide
 2. **🔧 Experienced Guix Users** - Advanced configuration
 3. **💻 Dual-Boot Setup** - Framework 13 + Pop!_OS
 
-## Recommended Additional Paths
+## Reference, Contributor, and Platform Paths
 
 ### 4. **📚 Reference Documentation** (Technical Deep-Dives)
 For users who need detailed technical information, troubleshooting, or want to understand internals.
@@ -21,7 +21,7 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 
 ---
 
-## Complete File Categorization
+## Guides by Audience
 
 ### Path 1: 🚀 New to Guix (Beginners)
 
@@ -64,7 +64,7 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 
 ---
 
-### Path 4: 📚 Reference Documentation (NEW PATH)
+### Path 4: 📚 Reference Documentation
 
 **Purpose:** Deep technical reference, troubleshooting, and "how things work" documentation.
 
@@ -78,9 +78,7 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - `docs/CONSOLE_FONT_TIPS.md` - High-DPI display font configuration
 - `docs/DISABLE_RSYSLOG_MARK.md` - Disable rsyslog keepalive messages
 
-**Status:** ⚠️ Needs organization - currently scattered in docs/README.md under "Reference Documentation"
-
-**Recommendation:** Create `docs/GUIDE_REFERENCE.md` that organizes these by topic:
+The [Reference Guide](GUIDE_REFERENCE.md) organizes these by topic:
 - Installation troubleshooting
 - System configuration
 - Hardware-specific issues
@@ -88,7 +86,7 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 
 ---
 
-### Path 5: 👨‍💻 Contributing to This Project (NEW PATH)
+### Path 5: 👨‍💻 Contributing to This Project
 
 **Purpose:** For developers contributing code, documentation, or maintaining the project.
 
@@ -104,26 +102,16 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - `docs/GUILE_KNOWLEDGE.md` - Quick reference and patterns
 - `docs/GUILE_CONVERSION.md` - Bash to Guile conversion strategy
 
-**Process Documentation:**
-- `docs/TIME_TRACKING_RETROSPECTIVE.md` - Process lessons and best practices
-- `docs/BATCH_CONVERSION_BEST_PRACTICES.md` - Batch conversion workflow
+**Supporting Documentation:**
+- [Tool index](../tools/README.md) — install diagnostics and historical conversion tools
+- [Time Tracking Retrospective](TIME_TRACKING_RETROSPECTIVE.md)
+- [Batch Conversion Best Practices](BATCH_CONVERSION_BEST_PRACTICES.md) — lessons from the completed conversion
 
-**Tool Documentation:**
-- `tools/README.md` - Batch conversion tools
-- `tools/DEPLOYMENT_CHECKLIST.md` - Deployment process
-- `tools/GENERALIZATION_PLAN.md` - Generalization strategy
-
-**Status:** ⚠️ Needs organization - currently mentioned in docs/README.md under "For Developers" but not well-structured
-
-**Recommendation:** Create `docs/GUIDE_CONTRIBUTING.md` that organizes these by:
-- Getting started (structure, testing)
-- Development workflows (postinstall scripts, Guile conversion)
-- Code patterns (Guile best practices, gotchas)
-- Process (time tracking, batch conversion)
+The [Contributing Guide](GUIDE_CONTRIBUTING.md) covers setup, testing, postinstall development, and Guile code patterns.
 
 ---
 
-### Path 6: 🖥️ Platform-Specific Guides (NEW PATH)
+### Path 6: 🖥️ Platform-Specific Guides
 
 **Purpose:** Platform-specific installation and configuration details.
 
@@ -165,7 +153,10 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 
 ---
 
-## Recommendations
+## Original documentation proposals
+
+These proposals led to the navigation above. Each fenced example shows
+the contents of its named destination file.
 
 ### 1. Create Path 4: Reference Documentation Guide
 
@@ -231,7 +222,7 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 - [AI Assistant Notes](../CLAUDE.md)
 
 ## Tools
-- [Batch Conversion Tools](../tools/README.md)
+- [Tool index](../tools/README.md)
 ```
 
 ### 3. Update docs/README.md
@@ -261,22 +252,10 @@ For users installing on specific platforms (VPS, Framework, Raspberry Pi).
 
 ---
 
-## Summary
-
-**Current Status:**
-- ✅ Paths 1-3: Well-organized
-- ⚠️ Path 4: Exists but needs organization
-- ⚠️ Path 5: Mentioned but not well-structured
-- ✅ Path 6: Well-organized (platform READMEs)
+## Completion record
 
 **Action Items:**
 1. ✅ Create `docs/GUIDE_REFERENCE.md` (Path 4) - **COMPLETED**
 2. ✅ Create `docs/GUIDE_CONTRIBUTING.md` (Path 5) - **COMPLETED**
 3. ✅ Update `docs/README.md` with new paths - **COMPLETED**
 4. ✅ Update main `README.md` with contributing guide link - **COMPLETED**
-
-**Files Not Yet Categorized:**
-- All files have been categorized ✅
-
-**Status:** All recommendations have been implemented. Documentation paths are now complete and organized.
-

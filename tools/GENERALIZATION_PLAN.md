@@ -1,6 +1,9 @@
 # Batch Conversion System Generalization Plan
 
-## Current State: Bash → Guile Specific
+> Historical proposal for extending the dormant batch-conversion tools. See the
+> [tool index](README.md) for their current status.
+
+## Original system: Bash → Guile
 
 The current system is **well-structured for generalization** but has language-specific hardcoding.
 

@@ -70,7 +70,7 @@ all resource and command inputs explicit:
 
 ```sh
 make oracle-run IMAGE_ID=ocid1.image... SUBNET_ID=ocid1.subnet... \
-  SOURCE="$PWD" COMMAND='sha256sum known-good/provenance' YES=--yes
+  SOURCE="$PWD" COMMAND='sha256sum SOURCE_MANIFEST.txt' YES=--yes
 ```
 
 For repeated one-shot runs, set the non-secret `ORACLE_SOURCE` and

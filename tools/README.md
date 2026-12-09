@@ -43,7 +43,7 @@ output, `tools/converted-scripts/`, is archived at
 - `pretty-print-jsonl.sh` - indents a JSONL file for reading.
 - `.env.example` - template for the API key the batch tools read from `.env`.
 - `.gitignore` - ignores batch intermediates and `.env`.
-- `DEPLOYMENT_CHECKLIST.md` - plan for deploying the converted recipes to
+- `DEPLOYMENT_CHECKLIST.md` - historical plan for deploying the converted recipes to
   cloudzy.
-- `GENERALIZATION_PLAN.md` - plan for generalizing the batch system beyond
+- `GENERALIZATION_PLAN.md` - historical proposal for generalizing the batch system beyond
   bash-to-Guile.

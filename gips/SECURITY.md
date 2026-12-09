@@ -15,7 +15,7 @@ GIPS operates in a decentralized, peer-to-peer context. We assume the following 
 
 ## What GIPS Protects Against
 
-As of the current hardening stages, GIPS provides the following protections:
+GIPS provides the following protections:
 
 - **Data Integrity**: All data retrieved from IPFS is strictly verified against its cryptographic CID and computed `NarHash` before serving. A hostile IPFS peer cannot serve modified bytes without failing the hash check.
 - **Input Validation**: All store paths, GNS names, and hash parameters are validated against strict character and length constraints.
@@ -24,9 +24,9 @@ As of the current hardening stages, GIPS provides the following protections:
 - **Path Traversal / Local Storage**: `gipsd` validates paths and does not blindly resolve configuration or DB paths relative to the current working directory.
 - **Resource Exhaustion & DoS Limits**: Ingestion of feeds and IPFS data bounds chunk sizes, NAR payload ceilings, and subprocess runtimes to prevent OOMs or infinite fan-out.
 - **Fail-Closed Trust**: Default configuration refuses all unsigned substitutes and rejects unauthenticated mutations.
-- **Web-of-Trust & Capability Attenuation (Stages 39, 41)**: UCAN/macaroon-style delegation tokens (`VouchToken`) enforce monotonic capability attenuation (decreasing depth, non-increasing stake, bounded validity, and narrow path prefixes) with 15% stake decay per delegation hop.
-- **Objective Mathematical Revocations (Stage 40)**: Cryptographic fraud proofs (`HashMismatch` and `Equivocation`) allow immediate, autonomous, zero-external-RPC peer revocation and downstream trust severing without central coordinators.
-- **Authenticated Gossip Propagation (Stage 43)**: Pubsub gossip streams (`gips.vouch.v1`, `gips.fraud.v1`) cryptographically validate all incoming delegation tokens and fraud proofs prior to SQLite persistence and key-cache invalidation.
+- **Web-of-Trust & Capability Attenuation**: UCAN/macaroon-style delegation tokens (`VouchToken`) enforce monotonic capability attenuation (decreasing depth, non-increasing stake, bounded validity, and narrow path prefixes) with 15% stake decay per delegation hop.
+- **Objective Mathematical Revocations**: Cryptographic fraud proofs (`HashMismatch` and `Equivocation`) allow immediate, autonomous, zero-external-RPC peer revocation and downstream trust severing without central coordinators.
+- **Authenticated Gossip Propagation**: Pubsub gossip streams (`gips.vouch.v1`, `gips.fraud.v1`) cryptographically validate all incoming delegation tokens and fraud proofs prior to SQLite persistence and key-cache invalidation.
 - **Guix ACL Tooling**: Built-in commands (`gips key acl list|check|authorize|revoke|diff`) to inspect, check, authorize, revoke, and diff keys directly against `/etc/guix/acl`.
 
 ## Known Limitations & What GIPS Does NOT Protect Against Yet
@@ -37,7 +37,7 @@ GIPS is an evolving project. Note the following design constraints and current b
 - **Privacy Leakage**: Your HTTP requests (`/publish`, `/search`, `/nar`) are visible to the peer node you communicate with and disclose package requests to that node.
 - **Sybil Resistance via Financial Staking**: While transitive trust decay and bounded delegation stake contain blast radius, full economic slashable bonds and on-chain deposit pools remain optional higher-layer extensions (see [docs/trust-economics.md](docs/trust-economics.md)).
 - **Store-Path Ownership is First-Writer-Wins**: `substitutes` has no `UNIQUE(store_path)` constraint across distinct publishers, and `process_feed` deduplicates without checking the original publisher. The first subscription to advertise a valid path owns it locally.
-- **Pipeline Trust Boundary**: The pipeline itself is a trust boundary. Stage prompts and changes arriving over decentralized remotes must be audited prior to running merge verification gates.
+- **Contribution Trust Boundary**: Review changes arriving over decentralized remotes before running their code in merge verification.
 
 ## Reporting a Vulnerability
 

@@ -348,7 +348,7 @@ After making changes, select `r` to reconfigure.
 - `development.scm` - Install dev tools (git, vim, gcc, etc.)
 - `fonts.scm` - Install programming fonts
 
-All Emacs recipes support importing your existing config from a Git repository! See `~/guix-customize/EMACS_IMPORT_GUIDE.md` for details.
+All Emacs recipes support importing your existing config from a Git repository. See the [Emacs Import Guide](postinstall/EMACS_IMPORT_GUIDE.md) for details.
 
 ### Option C: Alternative - Download Fresh Copy (if needed)
 
