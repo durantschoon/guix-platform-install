@@ -5,10 +5,13 @@
 ;;; Shared recipe: Install and configure Spacemacs
 ;;; Can be called from any platform's customize tool
 
-(use-modules (ice-9 popen)
+(use-modules (ice-9 binary-ports)
+             (ice-9 popen)
              (ice-9 rdelim)
              (ice-9 format)
+             (ice-9 match)
              (ice-9 regex)
+             (rnrs bytevectors)
              (srfi srfi-1))
 
 ;;; Configuration
@@ -70,74 +73,184 @@
     (format #f "~a.backup.~a" path timestamp)))
 
 ;;; Config manipulation helpers
+(define (read-spacemacs-config text)
+  (call-with-input-string text
+    (lambda (port)
+      (let loop ((forms '()))
+        (let ((form (read port)))
+          (if (eof-object? form)
+              (reverse forms)
+              (loop (cons form forms))))))))
+
+(define (spacemacs-form-named? name form)
+  (and (pair? form) (eq? (car form) name)))
+
+(define (spacemacs-config-positions text form)
+  "Return the string indices after FORM's head and before its closing delimiter."
+  (define (index-at port offset index)
+    ;; Port offsets count bytes, while substring indices count characters.
+    (if (= (ftell port) offset)
+        index
+        (begin
+          (read-char port)
+          (index-at port offset (+ index 1)))))
+  (let ((line (source-property form 'line))
+        (column (source-property form 'column)))
+    (unless (and line column)
+      (error "Spacemacs: missing source position" (car form)))
+    (call-with-input-string text
+      (lambda (port)
+        (let* ((start-index
+                (let find-start ((index 0))
+                  (cond
+                   ((and (= (port-line port) line) (= (port-column port) column))
+                    index)
+                   ((eof-object? (read-char port))
+                    (error "Spacemacs: cannot locate form in config" (car form)))
+                   (else (find-start (+ index 1))))))
+               (start (ftell port)))
+          (unless (and (memv (peek-char port) '(#\( #\[))
+                       (equal? (read port) form))
+            (error "Spacemacs: cannot locate form in config" (car form)))
+          (let* ((end (ftell port))
+                 (head-end (begin
+                             (seek port start SEEK_SET)
+                             (read-char port)
+                             (read port)
+                             (ftell port))))
+            (seek port start SEEK_SET)
+            (let* ((head-index (index-at port head-end start-index))
+                   (end-index (index-at port end head-index)))
+              (cons head-index (- end-index 1)))))))))
+
+(define (edit-spacemacs-config! transform)
+  ;; Resolve symlinks so the edit replaces their target, keeping the link.
+  (let* ((target (canonicalize-path config-file))
+         (metadata (stat target))
+         (read-bytes (lambda ()
+                       (call-with-port (open-file target "rb")
+                         (lambda (port)
+                           (let ((bytes (get-bytevector-all port)))
+                             (if (eof-object? bytes) #vu8() bytes)))))))
+    (unless (and (eq? 'regular (stat:type metadata))
+                 (= 1 (stat:nlink metadata)))
+      (error "Spacemacs: expected a regular config file with one hard link" target))
+    (let* ((original (read-bytes))
+           (decoded (utf8->string original))
+           ;; Guile's text ports consume a leading BOM. Track it outside
+           ;; the reader so the position indices and original bytes agree.
+           (bom? (and (positive? (string-length decoded))
+                      (char=? (string-ref decoded 0) (integer->char #xfeff))))
+           (text (if bom? (substring decoded 1) decoded))
+           (edited (transform text (read-spacemacs-config text))))
+      (unless (string=? text edited)
+        (read-spacemacs-config edited)
+        (let* ((temp-file (string-append target ".XXXXXX"))
+               (out (mkstemp! temp-file)))
+          (dynamic-wind
+            (lambda () #t)
+            (lambda ()
+              (when bom? (put-bytevector out #vu8(239 187 191)))
+              (put-bytevector out (string->utf8 edited))
+              (close-port out)
+              ;; Explicit attributes make a failed metadata copy an error.
+              ;; GNU cp's mode attribute includes POSIX ACLs.
+              (unless (zero? (system* "cp" "--attributes-only"
+                                      "--preserve=mode,ownership,xattr"
+                                      "--" target temp-file))
+                (error "Spacemacs: cannot preserve config metadata" target))
+              (let ((copied (stat temp-file)))
+                (unless (and (= (stat:uid metadata) (stat:uid copied))
+                             (= (stat:gid metadata) (stat:gid copied))
+                             (= (stat:perms metadata) (stat:perms copied)))
+                  (error "Spacemacs: cannot preserve config owner or mode" target)))
+              (let ((current (stat target)))
+                (unless (and (= (stat:dev metadata) (stat:dev current))
+                             (= (stat:ino metadata) (stat:ino current))
+                             (= 1 (stat:nlink current))
+                             (= (stat:ctime metadata) (stat:ctime current))
+                             (= (stat:ctimensec metadata) (stat:ctimensec current))
+                             (equal? original (read-bytes)))
+                  (error "Spacemacs: config changed during edit" target)))
+              (rename-file temp-file target))
+            (lambda ()
+              (unless (port-closed? out) (close-port out))
+              (when (file-exists? temp-file) (delete-file temp-file)))))))))
+
 (define (add-emacs-modules-to-config!)
-  "Add Emacs package modules to config if not present"
-  (let ((temp-file (string-append config-file ".tmp")))
-    (call-with-input-file config-file
-      (lambda (in-port)
-        (call-with-output-file temp-file
-          (lambda (out-port)
-            (let loop ((line (read-line in-port))
-                       (modules-added? #f))
-              (cond
-               ((eof-object? line)
-                (void))
-               ((and (not modules-added?)
-                     (string-contains line "(use-modules"))
-                (display line out-port)
-                (newline out-port)
-                (display "             (gnu packages emacs)" out-port)
-                (newline out-port)
-                (display "             (gnu packages version-control))" out-port)
-                (newline out-port)
-                (loop (read-line in-port) #t))
-               (else
-                (display line out-port)
-                (newline out-port)
-                (loop (read-line in-port) modules-added?))))))))))
-    (rename-file temp-file config-file)))
+  "Add missing Emacs and Git imports to an existing top-level use-modules form."
+  (edit-spacemacs-config!
+   (lambda (text forms)
+     (let* ((import? (lambda (form) (spacemacs-form-named? 'use-modules form)))
+            (before-system
+             (take-while (lambda (form)
+                           (not (spacemacs-form-named? 'operating-system form)))
+                         forms))
+            (imports (filter import? before-system)))
+       (when (any import? (drop forms (length before-system)))
+         (error "Spacemacs: expected module imports before operating-system"))
+       (unless (and (pair? imports) (every list? imports))
+         (error "Spacemacs: expected a top-level use-modules form"))
+       (let* ((specs (append-map cdr imports))
+              (missing
+               (remove
+                (lambda (name)
+                  (cond
+                   ((member name specs) #t)
+                   ((any (lambda (spec)
+                           (and (pair? spec) (equal? (car spec) name)))
+                         specs)
+                    (error "Spacemacs: unsupported options on module import" name))
+                   (else #f)))
+                '((gnu packages emacs) (gnu packages version-control)))))
+         (if (null? missing)
+             text
+             (let ((close (cdr (spacemacs-config-positions text (car imports)))))
+               (string-append (substring text 0 close)
+                              (apply string-append
+                                     (map (lambda (module) (format #f " ~s" module))
+                                          missing))
+                              (substring text close)))))))))
 
 (define (add-emacs-to-packages!)
-  "Add emacs and git to packages list in config"
-  (let ((temp-file (string-append config-file ".tmp")))
-    (call-with-input-file config-file
-      (lambda (in-port)
-        (call-with-output-file temp-file
-          (lambda (out-port)
-            (let loop ((line (read-line in-port))
-                       (in-packages? #f))
-              (cond
-               ((eof-object? line)
-                (void))
-               ((string-contains line "(packages %base-packages)")
-                ;; Minimal config - expand to use append
-                (display "  (packages" out-port)
-                (newline out-port)
-                (display "   (append" out-port)
-                (newline out-port)
-                (display "    (list emacs" out-port)
-                (newline out-port)
-                (display "          git)" out-port)
-                (newline out-port)
-                (display "    %base-packages))" out-port)
-                (newline out-port)
-                (loop (read-line in-port) #f))
-               ((and (not in-packages?) (string-contains line "(packages"))
-                (display line out-port)
-                (newline out-port)
-                (loop (read-line in-port) #t))
-               ((and in-packages? (string-contains line "list"))
-                ;; Add emacs to existing list
-                (display (string-append (string-trim-right line) " emacs") out-port)
-                (newline out-port)
-                (display "         git" out-port)
-                (newline out-port)
-                (loop (read-line in-port) #f))
-               (else
-                (display line out-port)
-                (newline out-port)
-                (loop (read-line in-port) in-packages?))))))))))
-    (rename-file temp-file config-file)))
+  "Add missing Emacs and Git packages to the operating-system packages field."
+  (edit-spacemacs-config!
+   (lambda (text forms)
+     (let* ((systems (filter (lambda (form) (spacemacs-form-named? 'operating-system form))
+                             forms))
+            (fields (match systems
+                      ((('operating-system fields ...)) fields)
+                      (_ #f))))
+       (unless fields
+         (error "Spacemacs: expected one top-level operating-system form"))
+       (match (filter (lambda (field) (spacemacs-form-named? 'packages field))
+                      fields)
+         (((and field ('packages '%base-packages)))
+          (let* ((positions (spacemacs-config-positions text field))
+                 (head (car positions))
+                 (close (cdr positions)))
+            (string-append (substring text 0 head)
+                           " (append (list emacs git)"
+                           (substring text head close)
+                           ")" (substring text close))))
+         ((('packages ('append (and first ('list _ ...)) rest ...)))
+          (let* ((items (append-map (match-lambda (('list items ...) items) (_ '()))
+                                    (cons first rest)))
+                 (missing
+                  (remove (lambda (package)
+                            (or (memq package items)
+                                (member `(specification->package ,(symbol->string package))
+                                        items)))
+                          '(emacs git))))
+            (if (null? missing)
+                text
+                (let ((close (cdr (spacemacs-config-positions text first))))
+                  (string-append (substring text 0 close)
+                                 (apply string-append
+                                        (map (lambda (package) (format #f " ~a" package))
+                                             missing))
+                                 (substring text close))))))
+         (_ (error "Spacemacs: unsupported packages field")))))))
 
 (define (ensure-emacs-in-config!)
   "Ensure Emacs is configured in config.scm"

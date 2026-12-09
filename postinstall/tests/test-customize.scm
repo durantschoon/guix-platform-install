@@ -1136,5 +1136,224 @@
 
 ;;; ---------------------------------------------------------------------------
 
+;;; ---------------------------------------------------------------------------
+;;; 13. Spacemacs recipe config edits
+;;; ---------------------------------------------------------------------------
+
+(section "13. Spacemacs recipe config edits")
+
+(use-modules (ice-9 binary-ports)
+             (rnrs bytevectors))
+
+(define (read-forms-to-eof port)
+  (let loop ((forms '()))
+    (let ((form (read port)))
+      (if (eof-object? form)
+          (reverse forms)
+          (loop (cons form forms))))))
+
+(define spacemacs-helpers
+  '(read-spacemacs-config
+    spacemacs-config-positions
+    edit-spacemacs-config!
+    spacemacs-form-named?
+    add-emacs-modules-to-config!
+    add-emacs-to-packages!))
+
+(define spacemacs-module
+  (let* ((forms (call-with-input-file
+                    (repo "postinstall/recipes/add/spacemacs.scm")
+                  read-forms-to-eof))
+         (module (make-fresh-user-module)))
+    (check-equal "recipe reads to EOF with its entry point last"
+                 (last forms) '(add-spacemacs))
+    (check "recipe helpers are top-level procedures with no stray rename"
+           (and (every (lambda (name)
+                         (any (match-lambda
+                                (('define (head . _) . _) (eq? name head))
+                                (_ #f))
+                              forms))
+                       '(add-emacs-modules-to-config! add-emacs-to-packages!))
+                (not (any (match-lambda (('rename-file . _) #t) (_ #f))
+                          forms))))
+    ;; Evaluate only imports and explicitly selected procedures, never the
+    ;; entry point or any of the recipe's terminal and network operations.
+    (for-each
+     (lambda (form)
+       (match form
+         (('use-modules . _) (eval form module))
+         (('define (name . _) . _)
+          (when (memq name spacemacs-helpers) (eval form module)))
+         (_ #f)))
+     forms)
+    module))
+
+(define (check-spacemacs-config path imports packages)
+  (define (comments text)
+    (filter-map (lambda (line)
+                  (and=> (string-index line #\;)
+                         (lambda (index) (substring line index))))
+                (string-split text #\newline)))
+  (let* ((dir (dirname path))
+         (before (call-with-input-file path read-forms-to-eof))
+         (os (cadr before))
+         (expected-os (map (match-lambda
+                             (('packages _) packages)
+                             (field field))
+                           os))
+         (sentinel-comments (comments (file-text path)))
+         (add-modules! (module-ref spacemacs-module 'add-emacs-modules-to-config!))
+         (add-packages! (module-ref spacemacs-module 'add-emacs-to-packages!)))
+    (module-define! spacemacs-module 'config-file path)
+    (add-modules!)
+    (check-equal "module edit changes only imports"
+                 (call-with-input-file path read-forms-to-eof)
+                 (list imports os))
+    (add-packages!)
+    (check-equal "package edit preserves all other forms and package operands"
+                 (call-with-input-file path read-forms-to-eof)
+                 (list imports expected-os))
+    (check-equal "original comments survive"
+                 (comments (file-text path)) sentinel-comments)
+    (let ((edited (file-text path)))
+      (add-modules!)
+      (add-packages!)
+      (check-equal "repeated edits leave the result byte-for-byte unchanged"
+                   (file-text path) edited))
+    (check-equal "no temporary sibling after edits"
+                 (directory-entries dir) '("config.scm"))))
+
+(let ((path (string-append (make-temp-dir) "/config.scm")))
+  (copy (repo "postinstall/tests/test-config.scm") path)
+  (check-spacemacs-config path
+                          '(use-modules (gnu)
+                                        (gnu packages emacs)
+                                        (gnu packages version-control))
+                          '(packages (append (list emacs git) %base-packages))))
+
+(let ((path (string-append (make-temp-dir) "/config.scm")))
+  (write-file path
+    ";; Préserve the multiline config.
+(use-modules (gnu) ; keep the base import
+             (gnu packages emacs)
+             (gnu packages vim))
+
+(operating-system
+  (host-name \"keep-me\")
+  (packages
+   (append
+\t(list vim ; keep Vim
+          (specification->package \"git\")
+          ) ; keep this list
+    (list htop)
+    %base-packages))
+  (services %base-services))")
+  (check-spacemacs-config path
+                          '(use-modules (gnu)
+                                        (gnu packages emacs)
+                                        (gnu packages vim)
+                                        (gnu packages version-control))
+                          '(packages (append (list vim (specification->package "git") emacs)
+                                             (list htop)
+                                             %base-packages))))
+
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (unsupported "(use-modules (gnu))\n(operating-system (packages (calculate-packages)))\n")
+       (qualified "(use-modules ((gnu packages emacs) #:prefix emacs:))")
+       (late "(use-modules (gnu))
+(operating-system (packages %base-packages))
+(use-modules (gnu packages emacs) (gnu packages version-control))")
+       (malformed "(use-modules (gnu))\n(operating-system (packages %base-packages))\n("))
+  (module-define! spacemacs-module 'config-file path)
+  (for-each
+   (match-lambda
+     ((helper input expected-error)
+      (let ((edit! (module-ref spacemacs-module helper)))
+        (write-file path input)
+        (check-equal (format #f "~s rejects ~s input" helper expected-error)
+                     (catch #t
+                       (lambda () (edit!) #f)
+                       (lambda (key . _) key))
+                     expected-error)
+        (check-equal "rejected edit preserves the original bytes"
+                     (file-text path) input)
+        (check-equal "no temporary sibling after refusal"
+                     (directory-entries dir) '("config.scm")))))
+   (list (list 'add-emacs-to-packages! unsupported 'misc-error)
+         (list 'add-emacs-modules-to-config! qualified 'misc-error)
+         (list 'add-emacs-modules-to-config! late 'misc-error)
+         (list 'add-emacs-modules-to-config! malformed 'read-error)
+         (list 'add-emacs-to-packages! malformed 'read-error))))
+
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (bytes (u8-list->bytevector
+               (append (bytevector->u8-list (string->utf8 ";; invalid UTF-8: "))
+                       '(255)
+                       (bytevector->u8-list (string->utf8 "\n(use-modules (gnu))\n"))))))
+  (call-with-port (open-file path "wb")
+    (lambda (port) (put-bytevector port bytes)))
+  (module-define! spacemacs-module 'config-file path)
+  (check-equal "module edit rejects invalid UTF-8"
+               (catch #t
+                 (lambda ()
+                   ((module-ref spacemacs-module 'add-emacs-modules-to-config!))
+                   #f)
+                 (lambda (key . _) key))
+               'decoding-error)
+  (check-equal "invalid UTF-8 rejection preserves the original bytes"
+               (call-with-port (open-file path "rb") get-bytevector-all)
+               bytes)
+  (check-equal "no temporary sibling after invalid UTF-8 rejection"
+               (directory-entries dir) '("config.scm")))
+
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (bom (string (integer->char #xfeff)))
+       (input (string-append bom "(use-modules (gnu))\n"))
+       (expected
+        (string-append bom "(use-modules (gnu) (gnu packages emacs)"
+                       " (gnu packages version-control))\n")))
+  (call-with-port (open-file path "wb")
+    (lambda (port) (put-bytevector port (string->utf8 input))))
+  ;; Exercise different ownership when this runner has permission to set it.
+  (when (zero? (geteuid))
+    (false-if-exception (chown path 65534 65534)))
+  (chmod path #o2640)
+  (module-define! spacemacs-module 'config-file path)
+  (let ((before (stat path)))
+    ((module-ref spacemacs-module 'add-emacs-modules-to-config!))
+    (let ((after (stat path)))
+      (check-equal "module edit preserves ownership and permissions"
+                   (list (stat:uid after) (stat:gid after) (stat:perms after))
+                   (list (stat:uid before) (stat:gid before) (stat:perms before)))))
+  (check-equal "module edit preserves an initial UTF-8 BOM"
+               (call-with-port (open-file path "rb") get-bytevector-all)
+               (string->utf8 expected))
+  (check-equal "no temporary sibling after BOM edit"
+               (directory-entries dir) '("config.scm")))
+
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (other (string-append dir "/other.scm"))
+       (input "(use-modules (gnu))\n"))
+  (write-file path input)
+  (link path other)
+  (module-define! spacemacs-module 'config-file path)
+  (check-equal "module edit rejects a multiply linked config"
+               (catch #t
+                 (lambda ()
+                   ((module-ref spacemacs-module 'add-emacs-modules-to-config!))
+                   #f)
+                 (lambda (key . _) key))
+               'misc-error)
+  (check-equal "both links retain their original content"
+               (list (file-text path) (file-text other)) (list input input))
+  (check-equal "rejected edit leaves the hard link intact"
+               (stat:ino (stat path)) (stat:ino (stat other)))
+  (check-equal "no temporary sibling after hard-link rejection"
+               (directory-entries dir) '("config.scm" "other.scm")))
+
 (format #t "\n~a checks, ~a failed\n" *checks* *failures*)
 (exit (if (zero? *failures*) 0 1))
