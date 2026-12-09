@@ -318,7 +318,7 @@
   (info "  SPC q q - Quit")
   (newline)
   (unless imported?
-    (info "To import your config later, see: ~/guix-customize/EMACS_IMPORT_GUIDE.md"))
+    (info "To import your config later, see: https://github.com/durantschoon/guix-platform-install/blob/main/postinstall/EMACS_IMPORT_GUIDE.md"))
   (newline))
 
 (define (add-spacemacs)
@@ -359,7 +359,7 @@
                                (if (string=? config-path "") ".spacemacs" config-path))))))
          ((string=? choice "2")
           (info "Skipping import - you can manually import later")
-          (info "See: ~/guix-customize/EMACS_IMPORT_GUIDE.md"))
+          (info "See: https://github.com/durantschoon/guix-platform-install/blob/main/postinstall/EMACS_IMPORT_GUIDE.md"))
          (else
           (warn "Invalid choice, will create default config")))))
     
