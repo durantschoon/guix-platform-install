@@ -86,7 +86,7 @@ cf0fc5d9a18820f5be2784ff7d9bc058f63be2f90ed396beb3a73a4aa02280a0  postinstall/re
 dd1d002ecd37cada6ec1ce1997feaf3faae2a0676cd888093274019058387c58  postinstall/recipes/add/gips.scm
 ef4e6c1fc9aaa8df6583c46ac69219a79bf4dea1ab00fc11ca6ddddb14166cc7  postinstall/recipes/add/personal-config.scm
 c453611a2164ccb6869b11d1233be238b5fee02a788437e8f0b148f9c15fa2a0  postinstall/recipes/add/personal-sync.scm
-5e74ec894d08091034cc81a18a9c8673dfae09ff8c3b44e6baf28c78687229fd  postinstall/recipes/add/spacemacs.scm
+3bcc1505e49a960ec10513a6429dbf2216814f363782593392355e9dc7c6f5b9  postinstall/recipes/add/spacemacs.scm
 68f6ae8f625d298e2f21b185f9bf18b370eaa8308856d21d9096d32e2e3caa47  postinstall/recipes/add/vanilla/emacs.scm
 
 ## Oracle Cloud Scripts and Tests
