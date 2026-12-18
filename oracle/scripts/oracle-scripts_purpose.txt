@@ -489,3 +489,59 @@ STATEMENT OF OMISSION: the harness does not start `guix publish' on the hub or
 open firewall ports.  Those are changes to a second machine and to OCI
 networking; they are documented steps, done deliberately by a person.
 
+
+========================================================================
+oci-capacity-sample.scm (A1.Flex capacity sampling, 2026-12-18)
+========================================================================
+Why it exists
+    Always Free VM.Standard.A1.Flex launches in us-ashburn-1 are routinely
+    refused for host capacity, and 04-deploy.scm only learns that at launch.
+    The read-only compute capacity report answers the same question ahead of
+    time, per availability domain, in about two seconds and at no cost.
+    Sampling it for a week and bucketing by hour and weekday says when to try.
+    Docs: docs/ORACLE_CAPACITY_SAMPLING.md.
+
+sample
+    One pass enumerates the domains through oci-availability-domain-at (as
+    04-deploy.scm does, so no JSON parsing) and asks the report once per
+    domain with --query on availability-status and --raw-output.  One CSV row
+    per call.  A failed call is an ERROR row with the CLI's error in one line,
+    and an empty domain list is a single ERROR row with domain "-": outages
+    are data, otherwise a gap in the CSV would look like no sample at all.
+    The loop never exits on a failed call; the file is reopened and closed
+    every pass so a crash loses at most one pass.  The cadence is anchored to
+    each pass's start, so call latency does not drift the schedule.
+    --every has a 60-second floor: below that it is polling an API, not
+    sampling a daily pattern.  --until without --every is a usage error,
+    because a single pass has nothing to stop.
+
+report
+    Shares are computed over the samples that answered; ERROR rows are shown
+    but excluded, because a failed call says nothing about capacity.  An
+    empty hour or weekday prints "-", not 0.0%.  The local-time offset is the
+    one in force when the report runs (named in the header); --tz utc avoids
+    the daylight-saving ambiguity.  The combined section has tables only: a
+    streak across interleaved domains has no meaning.
+
+Pure procedures first
+    Row formatting, CSV parsing, the status classifier, time bucketing, the
+    streak finder and the renderers depend on core Guile, (srfi srfi-1) and
+    (ice-9 format) only, so oracle/tests/test-oracle-capacity-sample.scm
+    evaluates them out of the script offline.  Time parsing uses its own
+    days-from-civil instead of strptime/mktime, which follow the process's
+    local timezone.
+
+No OCID in output
+    The tenancy OCID goes to the CLI as -c but never into the CSV or the
+    terminal; any OCID inside an error text is redacted, so the CSV and the
+    pass lines can be pasted into reports and issues as they are.
+
+STATEMENT OF OMISSION: the script does not launch anything, even when a
+domain reports AVAILABLE.  Tempting to "launch on first AVAILABLE"; left out
+because AVAILABLE is host capacity only (the Always Free limit is checked at
+launch), a launch is a mutation with ownership and cleanup rules that live in
+the controllers, and the repo's image is x86_64, which the ARM shape cannot
+boot.  A launcher is later, separate work.
+
+STATEMENT OF OMISSION: no JSON parsing of the full report.  The one field
+needed is selected by --query, consistent with the rest of oracle/scripts.

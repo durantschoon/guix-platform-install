@@ -151,6 +151,15 @@ lifecycle](../docs/ORACLE_TEST_ARTIFACT_LIFECYCLE.md).  Automated destructive
 operations require matching OCI ownership tags and a matching local run record;
 missing or inconsistent ownership information always protects the resource.
 
+### When is A1.Flex capacity likely?
+
+`oracle/scripts/oci-capacity-sample.scm` samples Oracle's read-only compute
+capacity report for `VM.Standard.A1.Flex` in every availability domain
+(`make oracle-capacity-sample ARGS='--every 900 --until ...'`) and reports
+availability by hour of day and weekday (`make oracle-capacity-report`), so a
+week of samples says when an ARM launch is most likely to succeed.  It creates
+nothing.  See [capacity sampling](../docs/ORACLE_CAPACITY_SAMPLING.md).
+
 ## Prerequisites
 
 - Guix on x86_64 (verified with `17c2142`)

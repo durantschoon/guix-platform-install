@@ -256,6 +256,8 @@ oracle-help:
 	@echo "  make oracle-test-validation"
 	@echo "  make oracle-auth"
 	@echo "  make oracle-inventory"
+	@echo "  make oracle-capacity-sample ARGS='--every 900 --until 2026-12-26T00:00:00Z'  # A1.Flex capacity CSV"
+	@echo "  make oracle-capacity-report ARGS='--tz utc'  # availability by hour and weekday"
 	@echo "  make oracle-timings       # historical median/p90 durations"
 	@echo "  make oracle-instance      # defaults from .env"
 	@echo "  make oracle-evidence      # defaults from .env"
@@ -315,6 +317,19 @@ oracle-auth:
 
 oracle-inventory:
 	$(GUILE) --no-auto-compile -s oracle/scripts/oci-inspect.scm inventory
+
+# Capacity sampling (docs/ORACLE_CAPACITY_SAMPLING.md).  Read-only capacity
+# reports; ARGS passes the script's own options through, e.g.
+#   make oracle-capacity-sample ARGS='--every 900 --until 2026-12-26T00:00:00Z'
+.PHONY: oracle-capacity-sample oracle-capacity-report oracle-test-capacity-sample
+oracle-capacity-sample:
+	$(GUILE) --no-auto-compile -s oracle/scripts/oci-capacity-sample.scm sample $(ARGS)
+
+oracle-capacity-report:
+	$(GUILE) --no-auto-compile -s oracle/scripts/oci-capacity-sample.scm report $(ARGS)
+
+oracle-test-capacity-sample:
+	$(GUILE) --no-auto-compile -s oracle/tests/test-oracle-capacity-sample.scm
 
 oracle-instance:
 	@test -n "$(INSTANCE_ID)" || { echo "INSTANCE_ID is required" >&2; exit 2; }
