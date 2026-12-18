@@ -1,0 +1,13 @@
+ServiceError:
+{
+    "client_version": "Oracle-PythonSDK/2.160.0, Oracle-PythonCLI/3.96.3",
+    "code": "NotAuthorizedOrNotFound",
+    "message": "Authorization failed or requested resource not found for compartment ocid1.tenancy.oc1..aaaaaaaaexampleexampleexample.",
+    "opc-request-id": "EXAMPLE0000000000000000000000000/EXAMPLE/EXAMPLE",
+    "operation_name": "create_compute_capacity_report",
+    "request_endpoint": "POST https://iaas.us-ashburn-1.oraclecloud.com/20160918/computeCapacityReports",
+    "status": 404,
+    "target_service": "compute",
+    "timestamp": "2026-12-18T22:09:14.546000+00:00",
+    "troubleshooting_tips": "See https://docs.oracle.com/iaas/Content/API/References/apierrors.htm#apierrors_404__404_notauthorizedornotfound for more information about resolving this error. If you are unable to resolve this issue, run this CLI command with --debug option and contact Oracle support and provide them the full error message."
+}

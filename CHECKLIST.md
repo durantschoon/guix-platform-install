@@ -221,6 +221,13 @@ model. Local models need Always Free `VM.Standard.A1.Flex` (aarch64, up to
 4 OCPU / 24 GiB), which needs an aarch64 Guix image that does not exist yet.
 
 - [ ] G2.0 aarch64 Oracle image (build host, `--shape-config`, capacity)
+  - **Capacity sampler (2026-12-18):** `make oracle-capacity-sample` / `oracle-capacity-report`
+    (`docs/ORACLE_CAPACITY_SAMPLING.md`) ask Oracle's capacity report for A1.Flex 2 OCPU / 12 GB in every
+    availability domain on a cadence and report availability by hour and weekday, so a launch can be tried in
+    the best hours. First reading 2026-12-18 22:17 UTC: all three Ashburn domains OUT_OF_HOST_CAPACITY. A
+    week of sampling starts 2026-12-18. Note: `./run-tests.sh` exits 2 on macOS at line 49 (`return 1` outside
+    a function) before any Oracle suite runs; `make oracle-test` is the Mac path. The free allowance is now
+    2 OCPU / 12 GB (Oracle, 2026), not 4 / 24.
   - **Why it matters beyond Goal 2 (2026-12-07):** A1.Flex is the far better
     newcomer machine. On 1 GiB, `guix pull` and reconfigures crawl on swap.
     An ARM image also turns "out of E2 capacity? try A1" into real advice:

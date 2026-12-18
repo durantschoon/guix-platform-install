@@ -77,6 +77,18 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # Oracle capacity sampler (oci-capacity-sample.scm). Offline and pure like
+    # the capacity suite above: canned CLI outputs and a fixture CSV, no oci CLI.
+    echo -e "${YELLOW}Testing Oracle Capacity Sampler...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s oracle/tests/test-oracle-capacity-sample.scm; then
+        echo -e "${GREEN}[OK] Oracle capacity sampler tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Oracle capacity sampler tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # Disposable Oracle validation helpers/controllers. Fully offline: the
     # suite loads only side-effect-free helpers and inspects live controllers.
     echo -e "${YELLOW}Testing Oracle Validation Helpers...${NC}"
