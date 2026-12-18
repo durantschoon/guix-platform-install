@@ -286,6 +286,7 @@ oracle-help:
 
 oracle-test:
 	$(GUILE) --no-auto-compile -s oracle/tests/test-oracle-capacity.scm
+	$(GUILE) --no-auto-compile -s oracle/tests/test-oracle-capacity-sample.scm
 	$(GUILE) --no-auto-compile -s oracle/tests/test-oracle-validation.scm
 	$(GUILE) --no-auto-compile -s oracle/tests/test-gips-cloud-validation.scm
 	$(GUILE) --no-auto-compile -s oracle/tests/test-gips-benchmark.scm
