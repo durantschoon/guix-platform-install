@@ -1157,6 +1157,8 @@
     spacemacs-config-positions
     edit-spacemacs-config!
     spacemacs-form-named?
+    spacemacs-imports-transform
+    spacemacs-packages-transform
     add-emacs-modules-to-config!
     add-emacs-to-packages!))
 
@@ -1354,6 +1356,243 @@
                (stat:ino (stat path)) (stat:ino (stat other)))
   (check-equal "no temporary sibling after hard-link rejection"
                (directory-entries dir) '("config.scm" "other.scm")))
+
+;; The recipe's entry point, add-spacemacs, run up to its first question.
+;; Each run gets a fresh module holding only the recipe's imports and the
+;; procedures the config step needs; the source's final call is never
+;; evaluated.  yes-or-no? is replaced by a recorder that throws a dedicated
+;; sentinel, so nothing interactive, home-directory or installing is defined,
+;; let alone reached.  The list names file-contains? so the same test also
+;; runs against a recipe that still has the substring guard.
+(define spacemacs-entry-procedures
+  '(info warn success file-contains?
+    read-spacemacs-config spacemacs-config-positions edit-spacemacs-config!
+    spacemacs-form-named? spacemacs-imports-transform
+    spacemacs-packages-transform add-emacs-modules-to-config!
+    add-emacs-to-packages! ensure-emacs-in-config! add-spacemacs))
+
+(define spacemacs-prompt-reached 'spacemacs-test-prompt-reached)
+
+(define spacemacs-first-question
+  "Do you have an existing Spacemacs config (.spacemacs) to import? [y/N] ")
+
+(define (run-spacemacs-entry path)
+  "Run add-spacemacs with config-file bound to PATH.
+Return (outcome questions output): outcome is 'prompt when the sentinel
+arrived, otherwise the exception key and arguments or 'returned."
+  (let ((forms (call-with-input-file
+                   (repo "postinstall/recipes/add/spacemacs.scm")
+                 read-forms-to-eof))
+        (module (make-fresh-user-module))
+        (questions '()))
+    (for-each
+     (lambda (form)
+       (match form
+         (('use-modules . _) (eval form module))
+         (('define (name . _) . _)
+          (when (memq name spacemacs-entry-procedures) (eval form module)))
+         (_ #f)))
+     forms)
+    (module-define! module 'config-file path)
+    (module-define! module 'yes-or-no?
+                    (lambda (question)
+                      (set! questions (cons question questions))
+                      (throw spacemacs-prompt-reached question)))
+    (let* ((outcome #f)
+           (output
+            (with-output-to-string
+              (lambda ()
+                (set! outcome
+                      (catch #t
+                        (lambda () ((module-ref module 'add-spacemacs)) 'returned)
+                        (lambda (key . args)
+                          (if (eq? key spacemacs-prompt-reached)
+                              'prompt
+                              (cons key args)))))))))
+      (list outcome (reverse questions) output))))
+
+(define (duplicates items)
+  (let loop ((items items) (seen '()) (found '()))
+    (cond
+     ((null? items) (reverse found))
+     ((member (car items) seen) (loop (cdr items) seen (cons (car items) found)))
+     (else (loop (cdr items) (cons (car items) seen) found)))))
+
+(define (check-spacemacs-entry label input expected)
+  "Run the entry point on INPUT; require the prompt and EXPECTED text."
+  (let* ((dir (make-temp-dir))
+         (path (string-append dir "/config.scm")))
+    (write-file path input)
+    (match (run-spacemacs-entry path)
+      ((outcome questions output)
+       (check-equal (string-append label ": entry point reaches its first question")
+                    outcome 'prompt)
+       (check-equal (string-append label ": exactly that question, once")
+                    questions (list spacemacs-first-question))
+       (check-equal (string-append label ": resulting config text")
+                    (file-text path) expected)
+       (let* ((forms (call-with-input-file path read-forms-to-eof))
+              (modules (append-map cdr (filter (lambda (form)
+                                                  (and (pair? form)
+                                                       (eq? (car form) 'use-modules)))
+                                                forms)))
+              (packages (append-map
+                         (match-lambda
+                           (('operating-system fields ...)
+                            (append-map
+                             (match-lambda
+                               (('packages ('append lists ...))
+                                (append-map (match-lambda
+                                              (('list items ...) items)
+                                              (_ '()))
+                                            lists))
+                               (_ '()))
+                             fields))
+                           (_ '()))
+                         forms)))
+         (check (string-append label ": no duplicate imports or packages")
+                (and (null? (duplicates modules)) (null? (duplicates packages)))
+                (format #f "modules ~s, packages ~s" modules packages)))
+       (check-equal (string-append label ": no temporary sibling")
+                    (directory-entries dir) '("config.scm"))))
+    path))
+
+;; (a) The word emacs in a comment and a host name; imports and packages missing.
+(define spacemacs-entry-word-only
+  (check-spacemacs-entry
+   "emacs only in a comment and host name"
+   ";; This machine will run emacs.
+(use-modules (gnu)) ; no emacs import yet
+
+(operating-system
+  (host-name \"emacs-box\")
+  (packages %base-packages)
+  (services %base-services))
+"
+   ";; This machine will run emacs.
+(use-modules (gnu) (gnu packages emacs) (gnu packages version-control)) ; no emacs import yet
+
+(operating-system
+  (host-name \"emacs-box\")
+  (packages (append (list emacs git) %base-packages))
+  (services %base-services))
+"))
+
+;; (b) Each counterpart partly present.
+(check-spacemacs-entry
+ "Emacs import without the Git import; Git package without Emacs"
+ "(use-modules (gnu)
+             (gnu packages emacs))
+(operating-system
+  (host-name \"partial\")
+  (packages (append (list git nss-certs) %base-packages)))
+"
+ "(use-modules (gnu)
+             (gnu packages emacs) (gnu packages version-control))
+(operating-system
+  (host-name \"partial\")
+  (packages (append (list git nss-certs emacs) %base-packages)))
+")
+
+(check-spacemacs-entry
+ "both imports present; packages missing"
+ "(use-modules (gnu) (gnu packages emacs) (gnu packages version-control))
+(operating-system (packages %base-packages))
+"
+ "(use-modules (gnu) (gnu packages emacs) (gnu packages version-control))
+(operating-system (packages (append (list emacs git) %base-packages)))
+")
+
+(check-spacemacs-entry
+ "Emacs and Git packages present; Emacs import missing"
+ "(use-modules (gnu) (gnu packages version-control))
+(operating-system (packages (append (list emacs git) %base-packages)))
+"
+ "(use-modules (gnu) (gnu packages version-control) (gnu packages emacs))
+(operating-system (packages (append (list emacs git) %base-packages)))
+")
+
+;; (c) A complete config, and the result of (a) run again: nothing is written.
+(for-each
+ (match-lambda
+   ((label path)
+    (let ((before-bytes (call-with-port (open-file path "rb") get-bytevector-all))
+          (before-inode (stat:ino (stat path))))
+      (check-spacemacs-entry label (file-text path) (file-text path))
+      ;; check-spacemacs-entry writes its own copy; re-run on PATH itself.
+      (match (run-spacemacs-entry path)
+        ((outcome questions _)
+         (check-equal (string-append label ": in place, reaches its first question")
+                      (list outcome questions)
+                      (list 'prompt (list spacemacs-first-question)))))
+      (check-equal (string-append label ": bytes unchanged")
+                   (call-with-port (open-file path "rb") get-bytevector-all)
+                   before-bytes)
+      (check-equal (string-append label ": inode unchanged")
+                   (stat:ino (stat path)) before-inode)
+      (check-equal (string-append label ": no temporary sibling in place")
+                   (directory-entries (dirname path)) '("config.scm")))))
+ (list (list "complete config"
+             (let ((path (string-append (make-temp-dir) "/config.scm")))
+               (write-file path
+                 ";; Complete.
+(use-modules (gnu)
+             (gnu packages emacs)
+             (gnu packages version-control))
+(operating-system
+  (host-name \"done\")
+  (packages (append (list emacs git) %base-packages)))
+")
+               path))
+       (list "comment and host name config after its edit"
+             spacemacs-entry-word-only)))
+
+;; A leading BOM survives the single combined edit.
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (bom (string (integer->char #xfeff)))
+       (input (string-append bom "(use-modules (gnu))\n"
+                             "(operating-system (packages %base-packages))\n"))
+       (expected (string-append bom "(use-modules (gnu) (gnu packages emacs)"
+                                " (gnu packages version-control))\n"
+                                "(operating-system (packages"
+                                " (append (list emacs git) %base-packages)))\n")))
+  (call-with-port (open-file path "wb")
+    (lambda (port) (put-bytevector port (string->utf8 input))))
+  (match (run-spacemacs-entry path)
+    ((outcome questions _)
+     (check-equal "BOM config: entry point reaches its first question"
+                  (list outcome questions)
+                  (list 'prompt (list spacemacs-first-question)))))
+  (check-equal "BOM config: one edit adds imports and packages, BOM kept"
+               (call-with-port (open-file path "rb") get-bytevector-all)
+               (string->utf8 expected))
+  (check-equal "no temporary sibling after the BOM config edit"
+               (directory-entries dir) '("config.scm")))
+
+;; Imports missing and an unsupported packages field: the import edit would
+;; succeed before the package edit refuses.  Nothing may be written, and the
+;; recipe must stop before its first question.
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (input "(use-modules (gnu))\n(operating-system (packages (calculate-packages)))\n"))
+  (write-file path input)
+  (let ((before-inode (stat:ino (stat path))))
+    (match (run-spacemacs-entry path)
+      ((outcome questions _)
+       (check "missing imports with unsupported packages: genuine refusal"
+              (match outcome
+                (('misc-error _ _ (message . _) . _)
+                 (and (string? message)
+                      (string-contains message "unsupported packages field")))
+                (_ #f))
+              (format #f "got ~s" outcome))
+       (check-equal "refusal before any question" questions '())))
+    (check-equal "refusal leaves the bytes unchanged" (file-text path) input)
+    (check-equal "refusal leaves the inode unchanged"
+                 (stat:ino (stat path)) before-inode)
+    (check-equal "no temporary sibling after the refusal"
+                 (directory-entries dir) '("config.scm"))))
 
 (format #t "\n~a checks, ~a failed\n" *checks* *failures*)
 (exit (if (zero? *failures*) 0 1))

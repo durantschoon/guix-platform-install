@@ -29,19 +29,6 @@
   (format #t "~%\x1b[1;32m[[OK]]\x1b[0m ~a~%" msg))
 
 ;;; Helper procedures
-(define (file-contains? filepath pattern)
-  "Check if file contains a pattern (string or regex)"
-  (call-with-input-file filepath
-    (lambda (port)
-      (let loop ((line (read-line port)))
-        (cond
-         ((eof-object? line) #f)
-         ((if (string? pattern)
-              (string-contains line pattern)
-              (string-match pattern line))
-          #t)
-         (else (loop (read-line port))))))))
-
 (define (read-user-input prompt)
   "Read a line of input from /dev/tty with a prompt"
   (display prompt)
@@ -177,10 +164,9 @@
               (unless (port-closed? out) (close-port out))
               (when (file-exists? temp-file) (delete-file temp-file)))))))))
 
-(define (add-emacs-modules-to-config!)
-  "Add missing Emacs and Git imports to an existing top-level use-modules form."
-  (edit-spacemacs-config!
-   (lambda (text forms)
+(define (spacemacs-imports-transform text forms)
+  "Return TEXT with missing Emacs and Git imports added to its use-modules form.
+FORMS must be the forms read from TEXT itself."
      (let* ((import? (lambda (form) (spacemacs-form-named? 'use-modules form)))
             (before-system
              (take-while (lambda (form)
@@ -210,12 +196,15 @@
                               (apply string-append
                                      (map (lambda (module) (format #f " ~s" module))
                                           missing))
-                              (substring text close)))))))))
+                              (substring text close)))))))
 
-(define (add-emacs-to-packages!)
-  "Add missing Emacs and Git packages to the operating-system packages field."
-  (edit-spacemacs-config!
-   (lambda (text forms)
+(define (add-emacs-modules-to-config!)
+  "Add missing Emacs and Git imports to an existing top-level use-modules form."
+  (edit-spacemacs-config! spacemacs-imports-transform))
+
+(define (spacemacs-packages-transform text forms)
+  "Return TEXT with missing Emacs and Git packages added to its packages field.
+FORMS must be the forms read from TEXT itself."
      (let* ((systems (filter (lambda (form) (spacemacs-form-named? 'operating-system form))
                              forms))
             (fields (match systems
@@ -250,16 +239,32 @@
                                         (map (lambda (package) (format #f " ~a" package))
                                              missing))
                                  (substring text close))))))
-         (_ (error "Spacemacs: unsupported packages field")))))))
+         (_ (error "Spacemacs: unsupported packages field")))))
+
+(define (add-emacs-to-packages!)
+  "Add missing Emacs and Git packages to the operating-system packages field."
+  (edit-spacemacs-config! spacemacs-packages-transform))
 
 (define (ensure-emacs-in-config!)
-  "Ensure Emacs is configured in config.scm"
-  (unless (file-contains? config-file "emacs")
-    (info "Adding Emacs package to config.scm...")
-    (unless (file-contains? config-file "gnu packages emacs")
-      (add-emacs-modules-to-config!))
-    (add-emacs-to-packages!)
-    (info "Emacs added to configuration")))
+  "Ensure config.scm has the Emacs and Git imports and packages, in one edit.
+Both transforms run on the same in-memory text before anything is written, so a
+refusal by either leaves the file untouched, and a complete config keeps its
+bytes and inode.  The words in the file are not consulted: a comment, host name,
+import or package can say emacs while an import or package is still missing."
+  (let ((changed? #f))
+    (info "Checking Emacs and Git in config.scm...")
+    (edit-spacemacs-config!
+     (lambda (text forms)
+       (let* ((imported (spacemacs-imports-transform text forms))
+              ;; Re-read so the package edit uses forms and positions of
+              ;; the text it edits, not of the text before the imports.
+              (edited (spacemacs-packages-transform
+                       imported (read-spacemacs-config imported))))
+         (set! changed? (not (string=? text edited)))
+         edited)))
+    (info (if changed?
+              "Emacs and Git added to configuration"
+              "Emacs and Git already in configuration"))))
 
 (define (clone-repository url destination)
   "Clone git repository, return #t on success"
@@ -441,10 +446,8 @@
   (newline)
   (newline)
   
-  ;; Ensure Emacs is in config
-  (if (file-contains? config-file "emacs")
-      (info "Emacs already in configuration")
-      (ensure-emacs-in-config!))
+  ;; Ensure the Emacs and Git imports and packages are in config
+  (ensure-emacs-in-config!)
   
   ;; Ask about importing existing config
   (newline)
