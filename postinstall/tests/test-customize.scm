@@ -1594,5 +1594,328 @@ arrived, otherwise the exception key and arguments or 'returned."
     (check-equal "no temporary sibling after the refusal"
                  (directory-entries dir) '("config.scm"))))
 
+;;; ---------------------------------------------------------------------------
+;;; 14. Doom Emacs recipe config edits, from its entry point
+;;; ---------------------------------------------------------------------------
+
+(section "14. Doom Emacs recipe config edits, from its entry point")
+
+;; The recipe's entry point, add-doom-emacs, run up to its first question,
+;; as for Spacemacs above.  Each run gets a fresh module holding only the
+;; recipe's imports and the procedures the config step needs; the source's
+;; final (add-doom-emacs) call is never evaluated.  yes-or-no? is replaced by
+;; a recorder that throws a dedicated sentinel, so no terminal, clone, Doom
+;; installer or home directory is reached.  The list also names the line
+;; editors (file-contains?, run-command, add-emacs-modules,
+;; add-emacs-packages) so the same tests run against a recipe that still
+;; edits config.scm with sed.
+(define doom-entry-procedures
+  '(info warn success file-contains? run-command
+    add-emacs-modules add-emacs-packages
+    read-doom-config doom-form-named? doom-config-positions edit-doom-config!
+    doom-imports-transform doom-packages-transform
+    ensure-emacs-in-config prompt-import-config add-doom-emacs))
+
+(define doom-prompt-reached 'doom-test-prompt-reached)
+
+(define doom-first-question
+  "Do you have an existing Doom Emacs config to import? [y/N] ")
+
+(define doom-modules
+  '((gnu packages emacs) (gnu packages version-control) (gnu packages rust-apps)))
+
+(define doom-recipe-forms
+  (call-with-input-file (repo "postinstall/recipes/add/doom/emacs.scm")
+    read-forms-to-eof))
+
+(check-equal "Doom recipe reads to EOF with its entry point last"
+             (last doom-recipe-forms) '(add-doom-emacs))
+
+(define (run-doom-entry path)
+  "Run add-doom-emacs with config-file bound to PATH.
+Return (outcome questions output): outcome is 'prompt when the sentinel
+arrived, otherwise the exception key and arguments or 'returned."
+  (let ((module (make-fresh-user-module))
+        (questions '()))
+    (for-each
+     (lambda (form)
+       (match form
+         (('use-modules . _) (eval form module))
+         (('define (name . _) . _)
+          (when (memq name doom-entry-procedures) (eval form module)))
+         (_ #f)))
+     doom-recipe-forms)
+    (module-define! module 'config-file path)
+    (module-define! module 'yes-or-no?
+                    (lambda (question)
+                      (set! questions (cons question questions))
+                      (throw doom-prompt-reached question)))
+    (let* ((outcome #f)
+           (output
+            (with-output-to-string
+              (lambda ()
+                (set! outcome
+                      (catch #t
+                        (lambda () ((module-ref module 'add-doom-emacs)) 'returned)
+                        (lambda (key . args)
+                          (if (eq? key doom-prompt-reached)
+                              'prompt
+                              (cons key args)))))))))
+      (list outcome (reverse questions) output))))
+
+(define (doom-file-forms path)
+  "The forms of PATH read to EOF, or the reader's exception key and arguments."
+  (catch #t
+    (lambda () (call-with-input-file path read-forms-to-eof))
+    (lambda (key . args) (list 'unreadable key args))))
+
+(define (doom-imports forms)
+  (append-map cdr (filter (lambda (form)
+                            (and (pair? form) (eq? (car form) 'use-modules)))
+                          forms)))
+
+(define (doom-packages-field forms)
+  (append-map (match-lambda
+                (('operating-system fields ...)
+                 (filter (lambda (field)
+                           (and (pair? field) (eq? (car field) 'packages)))
+                         fields))
+                (_ '()))
+              forms))
+
+(define (file-bytes path)
+  (call-with-port (open-file path "rb") get-bytevector-all))
+
+(define (check-doom-entry label input expected imports packages)
+  "Write INPUT, run the entry point on it, and require the first question,
+EXPECTED text, IMPORTS as the use-modules operands, PACKAGES as the packages
+field and the added status line.  Return the config path."
+  (let* ((dir (make-temp-dir))
+         (path (string-append dir "/config.scm")))
+    (write-file path input)
+    (match (run-doom-entry path)
+      ((outcome questions output)
+       (check-equal (string-append label ": entry point reaches its first question")
+                    outcome 'prompt)
+       (check-equal (string-append label ": exactly the base question, once")
+                    questions (list doom-first-question))
+       (check (string-append label ": status line says added")
+              (string-contains output "Emacs and dependencies added to configuration")
+              (format #f "output ~s" output))
+       (check-equal (string-append label ": resulting config text")
+                    (file-text path) expected)
+       (let ((forms (doom-file-forms path)))
+         (check (string-append label ": result reads to EOF")
+                (not (and (pair? forms) (eq? (car forms) 'unreadable)))
+                (format #f "~s" forms))
+         (unless (and (pair? forms) (eq? (car forms) 'unreadable))
+           (check-equal (string-append label ": use-modules operands")
+                        (doom-imports forms) imports)
+           (check-equal (string-append label ": packages field")
+                        (doom-packages-field forms) (list packages))
+           (check (string-append label ": no duplicate imports or packages")
+                  (and (null? (duplicates (doom-imports forms)))
+                       (null? (duplicates
+                               (match packages
+                                 (('packages ('append lists ...))
+                                  (append-map (match-lambda
+                                                (('list items ...) items)
+                                                (_ '()))
+                                              lists))
+                                 (_ '()))))))))
+       (check-equal (string-append label ": no temporary sibling")
+                    (directory-entries dir) '("config.scm"))))
+    path))
+
+;; 1. Fixture A: a minimal config whose first line is (use-modules (gnu)).
+(define doom-fixture-a
+  (check-doom-entry
+   "Doom fixture A (one-line use-modules, %base-packages)"
+   "(use-modules (gnu))
+
+(operating-system
+  (host-name \"guix\")
+  (packages %base-packages)
+  (services %base-services))
+"
+   "(use-modules (gnu) (gnu packages emacs) (gnu packages version-control) (gnu packages rust-apps))
+
+(operating-system
+  (host-name \"guix\")
+  (packages (append (list emacs git ripgrep fd) %base-packages))
+  (services %base-services))
+"
+   (cons '(gnu) doom-modules)
+   '(packages (append (list emacs git ripgrep fd) %base-packages))))
+
+;; 2. Fixture B: the host name says emacs; nothing else is present.
+(define doom-fixture-b
+  (check-doom-entry
+   "Doom fixture B (host name contains emacs)"
+   "(use-modules (gnu))
+
+(operating-system
+  (host-name \"emacs-box\")
+  (packages %base-packages)
+  (services %base-services))
+"
+   "(use-modules (gnu) (gnu packages emacs) (gnu packages version-control) (gnu packages rust-apps))
+
+(operating-system
+  (host-name \"emacs-box\")
+  (packages (append (list emacs git ripgrep fd) %base-packages))
+  (services %base-services))
+"
+   (cons '(gnu) doom-modules)
+   '(packages (append (list emacs git ripgrep fd) %base-packages))))
+
+(check-equal "Doom fixture B: host name unchanged"
+             (match (doom-file-forms doom-fixture-b)
+               ((_ ('operating-system ('host-name name) . _)) name)
+               (forms forms))
+             "emacs-box")
+
+;; 3. Partial: one import and one package already present.
+(check-doom-entry
+ "Doom partial (Emacs import, Git package present)"
+ "(use-modules (gnu)
+             (gnu packages emacs))
+(operating-system
+  (host-name \"partial\")
+  (packages (append (list git nss-certs) %base-packages)))
+"
+ "(use-modules (gnu)
+             (gnu packages emacs) (gnu packages version-control) (gnu packages rust-apps))
+(operating-system
+  (host-name \"partial\")
+  (packages (append (list git nss-certs emacs ripgrep fd) %base-packages)))
+"
+ (cons '(gnu) doom-modules)
+ '(packages (append (list git nss-certs emacs ripgrep fd) %base-packages)))
+
+;; 6. Byte preservation: comments and layout outside the insertions survive.
+(check-doom-entry
+ "Doom comments and layout"
+ ";; Doom box; keep this comment.
+(use-modules (gnu) ; keep the base import
+             (gnu packages vim))
+
+(operating-system
+  (host-name \"keep-me\") ; keep the host
+  (packages
+   (append
+\t(list vim ; keep Vim
+          (specification->package \"git\")
+          ) ; keep this list
+    (list htop)
+    %base-packages))
+  (services %base-services))
+"
+ ";; Doom box; keep this comment.
+(use-modules (gnu) ; keep the base import
+             (gnu packages vim) (gnu packages emacs) (gnu packages version-control) (gnu packages rust-apps))
+
+(operating-system
+  (host-name \"keep-me\") ; keep the host
+  (packages
+   (append
+\t(list vim ; keep Vim
+          (specification->package \"git\")
+           emacs ripgrep fd) ; keep this list
+    (list htop)
+    %base-packages))
+  (services %base-services))
+"
+ (append '((gnu) (gnu packages vim)) doom-modules)
+ '(packages (append (list vim (specification->package "git") emacs ripgrep fd)
+                    (list htop)
+                    %base-packages)))
+
+;; 6. A leading byte-order mark survives the single combined edit.
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (bom (string (integer->char #xfeff)))
+       (input (string-append bom "(use-modules (gnu))\n"
+                             "(operating-system (packages %base-packages))\n"))
+       (expected (string-append bom "(use-modules (gnu) (gnu packages emacs)"
+                                " (gnu packages version-control)"
+                                " (gnu packages rust-apps))\n"
+                                "(operating-system (packages"
+                                " (append (list emacs git ripgrep fd)"
+                                " %base-packages)))\n")))
+  (call-with-port (open-file path "wb")
+    (lambda (port) (put-bytevector port (string->utf8 input))))
+  (match (run-doom-entry path)
+    ((outcome questions _)
+     (check-equal "Doom BOM config: entry point reaches the base question"
+                  (list outcome questions)
+                  (list 'prompt (list doom-first-question)))))
+  (check-equal "Doom BOM config: one edit adds imports and packages, BOM kept"
+               (file-bytes path) (string->utf8 expected))
+  (check-equal "no temporary sibling after the Doom BOM config edit"
+               (directory-entries dir) '("config.scm")))
+
+;; 4. A complete config, and fixture A run a second time: nothing is written.
+(for-each
+ (match-lambda
+   ((label path)
+    (let ((before-bytes (file-bytes path))
+          (before-inode (stat:ino (stat path))))
+      (match (run-doom-entry path)
+        ((outcome questions output)
+         (check-equal (string-append label ": reaches the base question")
+                      (list outcome questions)
+                      (list 'prompt (list doom-first-question)))
+         (check (string-append label ": status line says already")
+                (string-contains output
+                                 "Emacs and dependencies already in configuration")
+                (format #f "output ~s" output))))
+      (check-equal (string-append label ": bytes unchanged")
+                   (file-bytes path) before-bytes)
+      (check-equal (string-append label ": inode unchanged")
+                   (stat:ino (stat path)) before-inode)
+      (check-equal (string-append label ": no temporary sibling")
+                   (directory-entries (dirname path)) '("config.scm")))))
+ (list (list "Doom complete config"
+             (let ((path (string-append (make-temp-dir) "/config.scm")))
+               (write-file path
+                 ";; Complete.
+(use-modules (gnu)
+             (gnu packages emacs)
+             (gnu packages version-control)
+             (gnu packages rust-apps))
+(operating-system
+  (host-name \"done\")
+  (packages (append (list emacs git ripgrep fd) %base-packages)))
+")
+               path))
+       (list "Doom fixture A on its second run" doom-fixture-a)))
+
+;; 5. Imports missing and an unsupported packages field: the import edit
+;; would succeed before the package edit refuses.  Nothing may be written,
+;; and the recipe must stop before its first question.
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (input "(use-modules (gnu))\n(operating-system (packages (calculate-packages)))\n"))
+  (write-file path input)
+  (let ((before-bytes (file-bytes path))
+        (before-inode (stat:ino (stat path))))
+    (match (run-doom-entry path)
+      ((outcome questions _)
+       (check "Doom missing imports with unsupported packages: genuine refusal"
+              (match outcome
+                (('misc-error _ _ (message . _) . _)
+                 (and (string? message)
+                      (string-contains message "Doom: unsupported packages field")))
+                (_ #f))
+              (format #f "got ~s" outcome))
+       (check-equal "Doom refusal before any question" questions '())))
+    (check-equal "Doom refusal leaves the bytes unchanged"
+                 (file-bytes path) before-bytes)
+    (check-equal "Doom refusal leaves the inode unchanged"
+                 (stat:ino (stat path)) before-inode)
+    (check-equal "no temporary sibling after the Doom refusal"
+                 (directory-entries dir) '("config.scm"))))
+
 (format #t "\n~a checks, ~a failed\n" *checks* *failures*)
 (exit (if (zero? *failures*) 0 1))
