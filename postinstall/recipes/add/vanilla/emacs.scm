@@ -5,10 +5,12 @@
 ;;; add-vanilla-emacs.scm --- Install vanilla Emacs with minimal configuration
 ;;; Can be called from any platform's customize tool
 
-(use-modules (ice-9 popen)
+(use-modules (ice-9 binary-ports)
+             (ice-9 popen)
              (ice-9 rdelim)
              (ice-9 format)
-             (ice-9 regex)
+             (ice-9 match)
+             (rnrs bytevectors)
              (srfi srfi-1))
 
 ;;; Configuration
@@ -33,16 +35,6 @@
 
 ;;; Utility procedures
 
-(define (file-contains-string? filepath pattern)
-  "Check if file contains the given string pattern."
-  (call-with-input-file filepath
-    (lambda (port)
-      (let loop ((line (read-line port)))
-        (cond
-         ((eof-object? line) #f)
-         ((string-contains line pattern) #t)
-         (else (loop (read-line port))))))))
-
 (define (read-user-input prompt)
   "Read a line from /dev/tty with the given prompt."
   (display prompt)
@@ -63,18 +55,6 @@
   "Execute shell command, return exit status."
   (let ((status (system cmd)))
     (zero? status)))
-
-(define (sed-insert-after-use-modules text)
-  "Insert text after (use-modules line in config file."
-  (let ((cmd (format #f "sed -i '/(use-modules/a\\             ~a' ~s"
-                     text config-file)))
-    (run-command cmd)))
-
-(define (sed-replace pattern replacement)
-  "Replace pattern with replacement in config file."
-  (let ((cmd (format #f "sed -i 's|~a|~a|' ~s"
-                     pattern replacement config-file)))
-    (run-command cmd)))
 
 (define (backup-file filepath)
   "Create timestamped backup of file."
@@ -98,29 +78,210 @@
     (unless (file-exists? emacs-dir)
       (run-command (format #f "mkdir -p ~s" emacs-dir)))))
 
+;;; Config file manipulation
+;;; config.scm is edited as Scheme forms, not as lines of text: the forms are
+;;; read, the use-modules form and the operating-system packages field are
+;;; located by their source positions, and only the missing names are inserted.
+;;; Shapes this cannot edit safely are refused before anything is written.
+(define (read-vanilla-config text)
+  (call-with-input-string text
+    (lambda (port)
+      (let loop ((forms '()))
+        (let ((form (read port)))
+          (if (eof-object? form)
+              (reverse forms)
+              (loop (cons form forms))))))))
+
+(define (vanilla-form-named? name form)
+  (and (pair? form) (eq? (car form) name)))
+
+(define (vanilla-config-positions text form)
+  "Return the string indices after FORM's head and before its closing delimiter."
+  (define (index-at port offset index)
+    ;; Port offsets count bytes, while substring indices count characters.
+    (if (= (ftell port) offset)
+        index
+        (begin
+          (read-char port)
+          (index-at port offset (+ index 1)))))
+  (let ((line (source-property form 'line))
+        (column (source-property form 'column)))
+    (unless (and line column)
+      (error "Vanilla Emacs: missing source position" (car form)))
+    (call-with-input-string text
+      (lambda (port)
+        (let* ((start-index
+                (let find-start ((index 0))
+                  (cond
+                   ((and (= (port-line port) line) (= (port-column port) column))
+                    index)
+                   ((eof-object? (read-char port))
+                    (error "Vanilla Emacs: cannot locate form in config" (car form)))
+                   (else (find-start (+ index 1))))))
+               (start (ftell port)))
+          (unless (and (memv (peek-char port) '(#\( #\[))
+                       (equal? (read port) form))
+            (error "Vanilla Emacs: cannot locate form in config" (car form)))
+          (let* ((end (ftell port))
+                 (head-end (begin
+                             (seek port start SEEK_SET)
+                             (read-char port)
+                             (read port)
+                             (ftell port))))
+            (seek port start SEEK_SET)
+            (let* ((head-index (index-at port head-end start-index))
+                   (end-index (index-at port end head-index)))
+              (cons head-index (- end-index 1)))))))))
+
+(define (edit-vanilla-config! transform)
+  ;; Resolve symlinks so the edit replaces their target, keeping the link.
+  (let* ((target (canonicalize-path config-file))
+         (metadata (stat target))
+         (read-bytes (lambda ()
+                       (call-with-port (open-file target "rb")
+                         (lambda (port)
+                           (let ((bytes (get-bytevector-all port)))
+                             (if (eof-object? bytes) #vu8() bytes)))))))
+    (unless (and (eq? 'regular (stat:type metadata))
+                 (= 1 (stat:nlink metadata)))
+      (error "Vanilla Emacs: expected a regular config file with one hard link" target))
+    (let* ((original (read-bytes))
+           (decoded (utf8->string original))
+           ;; Guile's text ports consume a leading BOM. Track it outside
+           ;; the reader so the position indices and original bytes agree.
+           (bom? (and (positive? (string-length decoded))
+                      (char=? (string-ref decoded 0) (integer->char #xfeff))))
+           (text (if bom? (substring decoded 1) decoded))
+           (edited (transform text (read-vanilla-config text))))
+      (unless (string=? text edited)
+        (read-vanilla-config edited)
+        (let* ((temp-file (string-append target ".XXXXXX"))
+               (out (mkstemp! temp-file)))
+          (dynamic-wind
+            (lambda () #t)
+            (lambda ()
+              (when bom? (put-bytevector out #vu8(239 187 191)))
+              (put-bytevector out (string->utf8 edited))
+              (close-port out)
+              ;; Explicit attributes make a failed metadata copy an error.
+              ;; GNU cp's mode attribute includes POSIX ACLs.
+              (unless (zero? (system* "cp" "--attributes-only"
+                                      "--preserve=mode,ownership,xattr"
+                                      "--" target temp-file))
+                (error "Vanilla Emacs: cannot preserve config metadata" target))
+              (let ((copied (stat temp-file)))
+                (unless (and (= (stat:uid metadata) (stat:uid copied))
+                             (= (stat:gid metadata) (stat:gid copied))
+                             (= (stat:perms metadata) (stat:perms copied)))
+                  (error "Vanilla Emacs: cannot preserve config owner or mode" target)))
+              (let ((current (stat target)))
+                (unless (and (= (stat:dev metadata) (stat:dev current))
+                             (= (stat:ino metadata) (stat:ino current))
+                             (= 1 (stat:nlink current))
+                             (= (stat:ctime metadata) (stat:ctime current))
+                             (= (stat:ctimensec metadata) (stat:ctimensec current))
+                             (equal? original (read-bytes)))
+                  (error "Vanilla Emacs: config changed during edit" target)))
+              (rename-file temp-file target))
+            (lambda ()
+              (unless (port-closed? out) (close-port out))
+              (when (file-exists? temp-file) (delete-file temp-file)))))))))
+
+(define (vanilla-imports-transform text forms)
+  "Return TEXT with missing Emacs and Git imports added to its use-modules form.
+FORMS must be the forms read from TEXT itself."
+     (let* ((import? (lambda (form) (vanilla-form-named? 'use-modules form)))
+            (before-system
+             (take-while (lambda (form)
+                           (not (vanilla-form-named? 'operating-system form)))
+                         forms))
+            (imports (filter import? before-system)))
+       (when (any import? (drop forms (length before-system)))
+         (error "Vanilla Emacs: expected module imports before operating-system"))
+       (unless (and (pair? imports) (every list? imports))
+         (error "Vanilla Emacs: expected a top-level use-modules form"))
+       (let* ((specs (append-map cdr imports))
+              (missing
+               (remove
+                (lambda (name)
+                  (cond
+                   ((member name specs) #t)
+                   ((any (lambda (spec)
+                           (and (pair? spec) (equal? (car spec) name)))
+                         specs)
+                    (error "Vanilla Emacs: unsupported options on module import" name))
+                   (else #f)))
+                '((gnu packages emacs) (gnu packages version-control)))))
+         (if (null? missing)
+             text
+             (let ((close (cdr (vanilla-config-positions text (car imports)))))
+               (string-append (substring text 0 close)
+                              (apply string-append
+                                     (map (lambda (module) (format #f " ~s" module))
+                                          missing))
+                              (substring text close)))))))
+
+(define (vanilla-packages-transform text forms)
+  "Return TEXT with missing Emacs and Git packages added to its packages field.
+FORMS must be the forms read from TEXT itself."
+     (let* ((systems (filter (lambda (form) (vanilla-form-named? 'operating-system form))
+                             forms))
+            (fields (match systems
+                      ((('operating-system fields ...)) fields)
+                      (_ #f))))
+       (unless fields
+         (error "Vanilla Emacs: expected one top-level operating-system form"))
+       (match (filter (lambda (field) (vanilla-form-named? 'packages field))
+                      fields)
+         (((and field ('packages '%base-packages)))
+          (let* ((positions (vanilla-config-positions text field))
+                 (head (car positions))
+                 (close (cdr positions)))
+            (string-append (substring text 0 head)
+                           " (append (list emacs git)"
+                           (substring text head close)
+                           ")" (substring text close))))
+         ((('packages ('append (and first ('list _ ...)) rest ...)))
+          (let* ((items (append-map (match-lambda (('list items ...) items) (_ '()))
+                                    (cons first rest)))
+                 (missing
+                  (remove (lambda (package)
+                            (or (memq package items)
+                                (member `(specification->package ,(symbol->string package))
+                                        items)))
+                          '(emacs git))))
+            (if (null? missing)
+                text
+                (let ((close (cdr (vanilla-config-positions text first))))
+                  (string-append (substring text 0 close)
+                                 (apply string-append
+                                        (map (lambda (package) (format #f " ~a" package))
+                                             missing))
+                                 (substring text close))))))
+         (_ (error "Vanilla Emacs: unsupported packages field")))))
+
 ;;; Main procedures
 
 (define (add-emacs-to-config)
-  "Add Emacs package to config.scm if not already present."
-  (if (file-contains-string? config-file "emacs")
-      (info "Emacs already in configuration")
-      (begin
-        (info "Adding Emacs package to config.scm...")
-        
-        ;; Add package modules if not present
-        (unless (file-contains-string? config-file "gnu packages emacs")
-          (sed-insert-after-use-modules "(gnu packages emacs)\\n             (gnu packages version-control)"))
-        
-        ;; Add emacs to packages
-        (if (file-contains-string? config-file "(packages %base-packages)")
-            ;; Minimal config - expand to use append
-            (sed-replace "(packages %base-packages)"
-                         "(packages\\n  (append\\n   (list emacs\\n         git)\\n   %base-packages))")
-            ;; Already has packages list, add to it
-            (run-command (format #f "sed -i '/(packages/,/))/ { /list/ { s/list/list emacs\\n         git/ } }' ~s"
-                                 config-file)))
-        
-        (info "Emacs added to configuration"))))
+  "Ensure config.scm has the Emacs and Git imports and packages, in one edit.
+Both transforms run on the same in-memory text before anything is written, so a
+refusal by either leaves the file untouched, and a complete config keeps its
+bytes and inode.  The words in the file are not consulted: a comment, host name,
+import or package can say emacs while an import or package is still missing."
+  (let ((changed? #f))
+    (info "Checking Emacs and Git in config.scm...")
+    (edit-vanilla-config!
+     (lambda (text forms)
+       (let* ((imported (vanilla-imports-transform text forms))
+              ;; Re-read so the package edit uses forms and positions of
+              ;; the text it edits, not of the text before the imports.
+              (edited (vanilla-packages-transform
+                       imported (read-vanilla-config imported))))
+         (set! changed? (not (string=? text edited)))
+         edited)))
+    (info (if changed?
+              "Emacs and Git added to configuration"
+              "Emacs and Git already in configuration"))))
 
 (define (prompt-import-config)
   "Ask user if they want to import existing Emacs config."

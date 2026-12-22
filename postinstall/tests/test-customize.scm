@@ -1917,5 +1917,322 @@ field and the added status line.  Return the config path."
     (check-equal "no temporary sibling after the Doom refusal"
                  (directory-entries dir) '("config.scm"))))
 
+;;; ---------------------------------------------------------------------------
+;;; 15. Vanilla Emacs recipe config edits, from its entry point
+;;; ---------------------------------------------------------------------------
+
+(section "15. Vanilla Emacs recipe config edits, from its entry point")
+
+;; The recipe's entry point, add-vanilla-emacs, run up to its first question,
+;; as for Doom above.  Each run gets a fresh module holding only the recipe's
+;; imports and the procedures the config step needs; the source's final
+;; (add-vanilla-emacs) call is never evaluated.  The first question goes
+;; through read-user-input, which is replaced by a recorder that throws a
+;; dedicated sentinel, so no terminal, clone or home directory is reached.
+;; The list also names the line editors (file-contains-string?, run-command,
+;; sed-insert-after-use-modules, sed-replace) so the same tests run against a
+;; recipe that still edits config.scm with sed.
+(define vanilla-entry-procedures
+  '(info warn success file-contains-string? run-command
+    sed-insert-after-use-modules sed-replace
+    read-vanilla-config vanilla-form-named? vanilla-config-positions
+    edit-vanilla-config! vanilla-imports-transform vanilla-packages-transform
+    add-emacs-to-config prompt-import-config add-vanilla-emacs))
+
+(define vanilla-prompt-reached 'vanilla-test-prompt-reached)
+
+(define vanilla-first-question
+  "Do you have an existing vanilla Emacs config to import? [y/N] ")
+
+(define vanilla-modules
+  '((gnu packages emacs) (gnu packages version-control)))
+
+(define vanilla-added-status "Emacs and Git added to configuration")
+
+(define vanilla-already-status "Emacs and Git already in configuration")
+
+(define vanilla-recipe-forms
+  (call-with-input-file (repo "postinstall/recipes/add/vanilla/emacs.scm")
+    read-forms-to-eof))
+
+(check-equal "vanilla recipe reads to EOF with its entry point last"
+             (last vanilla-recipe-forms) '(add-vanilla-emacs))
+
+(define (run-vanilla-entry path)
+  "Run add-vanilla-emacs with config-file bound to PATH.
+Return (outcome questions output): outcome is 'prompt when the sentinel
+arrived, otherwise the exception key and arguments or 'returned."
+  (let ((module (make-fresh-user-module))
+        (questions '()))
+    (for-each
+     (lambda (form)
+       (match form
+         (('use-modules . _) (eval form module))
+         (('define (name . _) . _)
+          (when (memq name vanilla-entry-procedures) (eval form module)))
+         (_ #f)))
+     vanilla-recipe-forms)
+    (module-define! module 'config-file path)
+    (module-define! module 'read-user-input
+                    (lambda (question)
+                      (set! questions (cons question questions))
+                      (throw vanilla-prompt-reached question)))
+    (let* ((outcome #f)
+           (output
+            (with-output-to-string
+              (lambda ()
+                (set! outcome
+                      (catch #t
+                        (lambda () ((module-ref module 'add-vanilla-emacs)) 'returned)
+                        (lambda (key . args)
+                          (if (eq? key vanilla-prompt-reached)
+                              'prompt
+                              (cons key args)))))))))
+      (list outcome (reverse questions) output))))
+
+(define (vanilla-form-heads forms)
+  (map (lambda (form) (if (pair? form) (car form) form)) forms))
+
+(define (check-vanilla-entry label input expected imports packages)
+  "Write INPUT, run the entry point on it, and require the first question,
+EXPECTED text, IMPORTS as the use-modules operands, PACKAGES as the packages
+field, the same top-level forms as INPUT and the added status line.  Return
+the config path."
+  (let* ((dir (make-temp-dir))
+         (path (string-append dir "/config.scm"))
+         (input-heads (vanilla-form-heads
+                       (call-with-input-string input read-forms-to-eof))))
+    (write-file path input)
+    (match (run-vanilla-entry path)
+      ((outcome questions output)
+       (check-equal (string-append label ": entry point reaches its first question")
+                    outcome 'prompt)
+       (check-equal (string-append label ": exactly the base question, once")
+                    questions (list vanilla-first-question))
+       (check (string-append label ": status line says added")
+              (string-contains output vanilla-added-status)
+              (format #f "output ~s" output))
+       (check-equal (string-append label ": resulting config text")
+                    (file-text path) expected)
+       (let ((forms (doom-file-forms path)))
+         (check (string-append label ": result reads to EOF")
+                (not (and (pair? forms) (eq? (car forms) 'unreadable)))
+                (format #f "~s" forms))
+         (unless (and (pair? forms) (eq? (car forms) 'unreadable))
+           (check-equal (string-append label ": only the original top-level forms")
+                        (vanilla-form-heads forms) input-heads)
+           (check-equal (string-append label ": use-modules operands")
+                        (doom-imports forms) imports)
+           (check-equal (string-append label ": packages field")
+                        (doom-packages-field forms) (list packages))
+           (check (string-append label ": no duplicate imports or packages")
+                  (and (null? (duplicates (doom-imports forms)))
+                       (null? (duplicates
+                               (match packages
+                                 (('packages ('append lists ...))
+                                  (append-map (match-lambda
+                                                (('list items ...) items)
+                                                (_ '()))
+                                              lists))
+                                 (_ '()))))))))
+       (check-equal (string-append label ": no temporary sibling")
+                    (directory-entries dir) '("config.scm"))))
+    path))
+
+;; 1. Fixture A: a minimal config whose first line is (use-modules (gnu)).
+;; A line editor appends the imports after that line, outside the form, so
+;; the file still reads but holds top-level expressions it did not have.
+(define vanilla-fixture-a
+  (check-vanilla-entry
+   "vanilla fixture A (one-line use-modules, %base-packages)"
+   "(use-modules (gnu))
+(use-service-modules networking ssh)
+
+(operating-system
+  (host-name \"guix\")
+  (packages %base-packages)
+  (services %base-services))
+"
+   "(use-modules (gnu) (gnu packages emacs) (gnu packages version-control))
+(use-service-modules networking ssh)
+
+(operating-system
+  (host-name \"guix\")
+  (packages (append (list emacs git) %base-packages))
+  (services %base-services))
+"
+   (cons '(gnu) vanilla-modules)
+   '(packages (append (list emacs git) %base-packages))))
+
+;; 2. Fixture B: the host name says emacs; nothing else is present.
+(define vanilla-fixture-b
+  (check-vanilla-entry
+   "vanilla fixture B (host name contains emacs)"
+   "(use-modules (gnu))
+(use-service-modules networking ssh)
+
+(operating-system
+  (host-name \"emacs-box\")
+  (packages %base-packages)
+  (services %base-services))
+"
+   "(use-modules (gnu) (gnu packages emacs) (gnu packages version-control))
+(use-service-modules networking ssh)
+
+(operating-system
+  (host-name \"emacs-box\")
+  (packages (append (list emacs git) %base-packages))
+  (services %base-services))
+"
+   (cons '(gnu) vanilla-modules)
+   '(packages (append (list emacs git) %base-packages))))
+
+(check-equal "vanilla fixture B: host name unchanged"
+             (match (doom-file-forms vanilla-fixture-b)
+               ((_ _ ('operating-system ('host-name name) . _)) name)
+               (forms forms))
+             "emacs-box")
+
+;; 3. Partial: one import and one package already present.
+(check-vanilla-entry
+ "vanilla partial (Emacs import, Git package present)"
+ "(use-modules (gnu)
+             (gnu packages emacs))
+(operating-system
+  (host-name \"partial\")
+  (packages (append (list git nss-certs) %base-packages)))
+"
+ "(use-modules (gnu)
+             (gnu packages emacs) (gnu packages version-control))
+(operating-system
+  (host-name \"partial\")
+  (packages (append (list git nss-certs emacs) %base-packages)))
+"
+ (cons '(gnu) vanilla-modules)
+ '(packages (append (list git nss-certs emacs) %base-packages)))
+
+;; 6. Byte preservation: comments and layout outside the insertions survive.
+(check-vanilla-entry
+ "vanilla comments and layout"
+ ";; Emacs box; keep this comment.
+(use-modules (gnu) ; keep the base import
+             (gnu packages vim))
+
+(operating-system
+  (host-name \"keep-me\") ; keep the host
+  (packages
+   (append
+\t(list vim ; keep Vim
+          (specification->package \"git\")
+          ) ; keep this list
+    (list htop)
+    %base-packages))
+  (services %base-services))
+"
+ ";; Emacs box; keep this comment.
+(use-modules (gnu) ; keep the base import
+             (gnu packages vim) (gnu packages emacs) (gnu packages version-control))
+
+(operating-system
+  (host-name \"keep-me\") ; keep the host
+  (packages
+   (append
+\t(list vim ; keep Vim
+          (specification->package \"git\")
+           emacs) ; keep this list
+    (list htop)
+    %base-packages))
+  (services %base-services))
+"
+ (append '((gnu) (gnu packages vim)) vanilla-modules)
+ '(packages (append (list vim (specification->package "git") emacs)
+                    (list htop)
+                    %base-packages)))
+
+;; 6. A leading byte-order mark survives the single combined edit.
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (bom (string (integer->char #xfeff)))
+       (input (string-append bom ";; BOM config\n(use-modules (gnu))\n"
+                             "(operating-system (packages %base-packages))\n"))
+       (expected (string-append bom ";; BOM config\n"
+                                "(use-modules (gnu) (gnu packages emacs)"
+                                " (gnu packages version-control))\n"
+                                "(operating-system (packages"
+                                " (append (list emacs git)"
+                                " %base-packages)))\n")))
+  (call-with-port (open-file path "wb")
+    (lambda (port) (put-bytevector port (string->utf8 input))))
+  (match (run-vanilla-entry path)
+    ((outcome questions _)
+     (check-equal "vanilla BOM config: entry point reaches the base question"
+                  (list outcome questions)
+                  (list 'prompt (list vanilla-first-question)))))
+  (check-equal "vanilla BOM config: one edit adds imports and packages, BOM kept"
+               (file-bytes path) (string->utf8 expected))
+  (check-equal "no temporary sibling after the vanilla BOM config edit"
+               (directory-entries dir) '("config.scm")))
+
+;; 4. A complete config, and fixture A run a second time: nothing is written.
+(for-each
+ (match-lambda
+   ((label path)
+    (let ((before-bytes (file-bytes path))
+          (before-inode (stat:ino (stat path))))
+      (match (run-vanilla-entry path)
+        ((outcome questions output)
+         (check-equal (string-append label ": reaches the base question")
+                      (list outcome questions)
+                      (list 'prompt (list vanilla-first-question)))
+         (check (string-append label ": status line says already")
+                (string-contains output vanilla-already-status)
+                (format #f "output ~s" output))))
+      (check-equal (string-append label ": bytes unchanged")
+                   (file-bytes path) before-bytes)
+      (check-equal (string-append label ": inode unchanged")
+                   (stat:ino (stat path)) before-inode)
+      (check-equal (string-append label ": no temporary sibling")
+                   (directory-entries (dirname path)) '("config.scm")))))
+ (list (list "vanilla complete config"
+             (let ((path (string-append (make-temp-dir) "/config.scm")))
+               (write-file path
+                 ";; Complete.
+(use-modules (gnu)
+             (gnu packages emacs)
+             (gnu packages version-control))
+(operating-system
+  (host-name \"done\")
+  (packages (append (list emacs git) %base-packages)))
+")
+               path))
+       (list "vanilla fixture A on its second run" vanilla-fixture-a)))
+
+;; 5. Imports missing and an unsupported packages field: the import edit
+;; would succeed before the package edit refuses.  Nothing may be written,
+;; and the recipe must stop before its first question.
+(let* ((dir (make-temp-dir))
+       (path (string-append dir "/config.scm"))
+       (input "(use-modules (gnu))\n(operating-system (packages (calculate-packages)))\n"))
+  (write-file path input)
+  (let ((before-bytes (file-bytes path))
+        (before-inode (stat:ino (stat path))))
+    (match (run-vanilla-entry path)
+      ((outcome questions _)
+       (check "vanilla missing imports with unsupported packages: genuine refusal"
+              (match outcome
+                (('misc-error _ _ (message . _) . _)
+                 (and (string? message)
+                      (string-contains message
+                                       "Vanilla Emacs: unsupported packages field")))
+                (_ #f))
+              (format #f "got ~s" outcome))
+       (check-equal "vanilla refusal before any question" questions '())))
+    (check-equal "vanilla refusal leaves the bytes unchanged"
+                 (file-bytes path) before-bytes)
+    (check-equal "vanilla refusal leaves the inode unchanged"
+                 (stat:ino (stat path)) before-inode)
+    (check-equal "no temporary sibling after the vanilla refusal"
+                 (directory-entries dir) '("config.scm"))))
+
 (format #t "\n~a checks, ~a failed\n" *checks* *failures*)
 (exit (if (zero? *failures*) 0 1))
