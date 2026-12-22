@@ -87,7 +87,7 @@ dd1d002ecd37cada6ec1ce1997feaf3faae2a0676cd888093274019058387c58  postinstall/re
 ef4e6c1fc9aaa8df6583c46ac69219a79bf4dea1ab00fc11ca6ddddb14166cc7  postinstall/recipes/add/personal-config.scm
 c453611a2164ccb6869b11d1233be238b5fee02a788437e8f0b148f9c15fa2a0  postinstall/recipes/add/personal-sync.scm
 8fdfd843d0c99080c2c08a18d84f9c3c071a52b63bc7746aace0a8b440f1f79b  postinstall/recipes/add/spacemacs.scm
-68f6ae8f625d298e2f21b185f9bf18b370eaa8308856d21d9096d32e2e3caa47  postinstall/recipes/add/vanilla/emacs.scm
+4f0f96b466bc7d9c9d0d0f3d7e606332ac9c2eef3d719ce0696d7006f3f17c3f  postinstall/recipes/add/vanilla/emacs.scm
 
 ## Oracle Cloud Scripts and Tests
 
