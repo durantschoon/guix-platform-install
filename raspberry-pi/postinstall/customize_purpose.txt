@@ -6,7 +6,8 @@ What this file is for
 
 The post-install customize menu for a Raspberry Pi 4 running Guix.  A port of
 the bash raspberry-pi/postinstall/customize (deleted in the same change):
-same keys w, 1, 2, 3, 5, s, d, f, r, e, v, q, same screen, same config edits.
+same keys w, 1, 2, 3, 5, s, d, f, r, e, v, q, same screen, the same config
+changes (made structurally since the sed editor was removed; see below).
 
 Reached as ~/guix-customize/customize (a symlink); the tree it runs in is
 postinstall/LAYOUT.md, the same tree the other three platforms get.
@@ -18,27 +19,43 @@ once in framework-dual/postinstall/customize_purpose.txt and
 postinstall/lib_purpose.txt.
 
 
-Why the Pi has its own SSH, desktop and packages edits
-------------------------------------------------------
+Why the Pi has its own SSH, desktop and packages procedures
+-----------------------------------------------------------
 
-The Pi's bash menu never used the shared lib.sh edits.  It ran its own sed
-commands on /etc/config.scm.  The shared add-ssh / add-desktop / add-packages
-in lib.scm edit through guile-config-helper and write different text (and
-add-packages adds go, which the Pi list did not).  Calling the shared ones
-would change what the Pi's options write, so the Pi keeps its own:
+The Pi's bash menu never used the shared lib.sh edits; it ran its own sed
+commands on /etc/config.scm.  The first Guile port kept those sed commands
+so the config text stayed byte-identical to the bash result.  That property
+was given up when lib.scm's sed editor was removed: the sed text edits put
+an import outside a one-line (use-modules (gnu)) and added nothing when the
+config did not hold the one literal spelling they matched.  The edits now
+go through guile-config-helper, like every other menu edit:
 
-- pi-add-ssh, pi-add-packages, pi-add-desktop run the Pi's exact sed commands
-  through lib.scm's safe-edit-config (temp copy, sudo when needed).  The
-  config text is therefore byte-identical to the bash result.
-- The decision for the desktop was made by a test, not by reading:
-  test-customize.scm section 10 runs the shared add-desktop on the fixture
-  and checks it is NOT byte-identical to the frozen bash Pi result, and runs
-  pi-add-desktop for choices 1-4 (and 0) against the frozen bash results.
-- config-has? is grep -q with a fixed string.  config-line-matches? is grep -q
-  with a regular expression, matched line by line so `.' does not cross a
-  newline, as in grep ("services.*append").
+- pi-add-ssh: guile-add-service with (gnu services ssh) and
+  (service openssh-service-type).  It is now the same edit, with the same
+  messages, as the shared add-ssh in lib.scm.
+- pi-add-desktop: guile-switch-to-desktop when the config is still on
+  %base-services (it also imports (gnu services desktop) and drops the
+  services %desktop-services already provides), then
+  pi-insert-desktop-service, which is guile-add-service with
+  (gnu services desktop) and (service <type>-desktop-service-type).  The
+  resulting config is the same as the shared add-desktop's
+  (test-customize.scm section 10 checks this); the procedure stays separate
+  because its messages are the Pi's (no GNOME keyboard follow-up, no herd
+  hints, end of input counts as cancel).  If the switch or the service
+  edit fails it now reports [ERROR] and returns #f.
+- pi-add-packages: guile-config-helper add-packages with the Pi's six
+  expressions (emacs, git, vim, htop, curl, wget; no go, unlike the shared
+  add-packages).
+- The checks before each edit are the Pi's: config-has? is grep -q with a
+  fixed string.  config-line-matches? (grep -q with a regular expression,
+  line by line) was used only by the sed desktop insertion and has no
+  caller now.
 - The picker is the Pi's: 1 GNOME, 2 Xfce, 3 MATE, 4 LXQt, 0 cancel.  Its
   info and warning text is the bash text, check marks written [OK].
+- test-customize.scm section 10 checks the results structurally: the
+  config reads to end of file, imports are inside the use-modules form,
+  %desktop-services replaces %base-services, and each service, module and
+  package is present once.
 
 
 Option by option

@@ -540,14 +540,20 @@
                             user-name "\"; set the shell field by hand"))))))
 
 (define (add-package-to-packages packages-expr package)
-  "Add PACKAGE to a packages field value, preserving whatever shape it has."
+  "Add PACKAGE to a packages field value, preserving whatever shape it has.
+
+   PACKAGE may be a symbol (zsh) or an expression such as
+   (specification->package \"emacs\"), so presence is tested with member
+   (equal?), not memq: two readings of the same expression are never eq?,
+   and memq would add a second copy on every run.  The same procedure serves
+   the firmware field, whose values take the same shapes."
   (match packages-expr
     (('append ('list items ...) rest ...)
-     (if (memq package items)
+     (if (member package items)
          packages-expr
          `(append (list ,@items ,package) ,@rest)))
     (('list items ...)
-     (if (memq package items) packages-expr `(list ,@items ,package)))
+     (if (member package items) packages-expr `(list ,@items ,package)))
     ;; `base' is guarded with code? because it is the improper-list tail: an
     ;; unguarded `items ... base' binds BASE to a trailing comment node, and
     ;; the rebuild would then move the real base into the middle of the list
@@ -555,7 +561,7 @@
     ;; falls through to the catch-all below, which is merely a different shape,
     ;; not a broken one.
     (('cons* items ... (? code? base))
-     (if (memq package items) packages-expr `(cons* ,@items ,package ,base)))
+     (if (member package items) packages-expr `(cons* ,@items ,package ,base)))
     (('cons item base)
      (if (equal? item package) packages-expr `(cons* ,item ,package ,base)))
     ((? symbol? base) `(append (list ,package) ,base))
@@ -664,6 +670,46 @@
              (modify-os-services os service-expr))
            with-module)))))
 
+;;; --- Packages and firmware (the customize menus) ----------------------------
+;;;
+;;; These replace text edits the menus used to make with sed.  The sed
+;;; versions matched one literal spelling -- "(packages %base-packages)", a
+;;; line starting "(operating-system" -- and did nothing (while reporting
+;;; success) on any other shape, inserted a second firmware field when one
+;;; was already there, and placed an import after the line holding
+;;; "(use-modules", which on the one-line (use-modules (gnu)) the installer
+;;; writes is outside the form.
+
+(define (config-add-packages exprs packages)
+  "Pure transform: add each of PACKAGES (expressions such as
+   (specification->package \"emacs\")) not already present to the packages
+   field of every operating-system, keeping the field's shape.  An absent
+   field means %base-packages (see add-package-to-os)."
+  (map-operating-systems
+   (lambda (os) (fold (lambda (package os) (add-package-to-os os package))
+                      os packages))
+   exprs))
+
+(define (add-firmware-to-os os-expr package)
+  "Add PACKAGE to OS-EXPR's firmware field.
+
+   An absent field becomes (list PACKAGE).  That REPLACES the default
+   (%base-firmware) rather than extending it; it is what the menus' firmware
+   option always wrote, and is kept so the option writes the same field it
+   did.  A present field is extended the way a packages field is, so there is
+   never a second firmware field."
+  (if (record-has-field? os-expr 'firmware)
+      (record-field-set os-expr 'firmware
+                        (add-package-to-packages
+                         (record-field-ref os-expr 'firmware) package))
+      (record-field-set os-expr 'firmware `(list ,package))))
+
+(define (config-add-firmware exprs module package)
+  "Pure transform: import MODULE (inside the use-modules form) and add
+   PACKAGE to the firmware field of every operating-system."
+  (map-operating-systems (lambda (os) (add-firmware-to-os os package))
+                         (ensure-module exprs module)))
+
 ;;; --- CLI layer --------------------------------------------------------------
 
 (define (run-config-edit config-file transform)
@@ -719,6 +765,35 @@
                                       (config-add-gips-service exprs custom-config)
                                       (config-add-gips-service exprs))))))))
 
+(define (read-one-expression text)
+  "TEXT read as exactly one expression.  Anything else is refused: `read'
+   alone would take the first expression of \"a b\" and silently drop the
+   rest, so a quoting mistake in a caller would edit the config with half
+   of what was meant."
+  (call-with-input-string text
+    (lambda (port)
+      (let* ((expr (catch #t (lambda () (read port)) (lambda _ (eof-object))))
+             (rest (catch #t (lambda () (read port)) (lambda _ #f))))
+        (if (and (not (eof-object? expr)) (eof-object? rest))
+            expr
+            (throw 'config-edit-error
+                   (string-append "not exactly one expression: " text)))))))
+
+(define (cmd-add-packages config-file package-strs)
+  (guarded (lambda ()
+             (let ((packages (map read-one-expression package-strs)))
+               (run-config-edit config-file
+                                (lambda (exprs)
+                                  (config-add-packages exprs packages)))))))
+
+(define (cmd-add-firmware config-file module-str package-str)
+  (guarded (lambda ()
+             (let ((module (read-one-expression module-str))
+                   (package (read-one-expression package-str)))
+               (run-config-edit config-file
+                                (lambda (exprs)
+                                  (config-add-firmware exprs module package)))))))
+
 (define (cmd-check-gips-service config-file)
   (let* ((exprs (read-config config-file))
          (has?  (config-has-gips-service? exprs)))
@@ -759,6 +834,12 @@
     ((_ "set-login-shell" config-file user-name shell-name)
      (cmd-set-login-shell config-file user-name shell-name))
 
+    ((_ "add-packages" config-file package-exprs ..1)
+     (cmd-add-packages config-file package-exprs))
+
+    ((_ "add-firmware" config-file module-name package)
+     (cmd-add-firmware config-file module-name package))
+
     (_
      (display "Usage:\n")
      (display "  guile-config-helper.scm add-service CONFIG-FILE MODULE SERVICE-EXPR\n")
@@ -769,6 +850,8 @@
      (display "  guile-config-helper.scm set-host-name CONFIG-FILE HOST-NAME\n")
      (display "  guile-config-helper.scm set-timezone CONFIG-FILE TIMEZONE\n")
      (display "  guile-config-helper.scm set-login-shell CONFIG-FILE USER SHELL\n")
+     (display "  guile-config-helper.scm add-packages CONFIG-FILE PACKAGE-EXPR...\n")
+     (display "  guile-config-helper.scm add-firmware CONFIG-FILE MODULE PACKAGE\n")
      (exit 1))))
 
 (main (command-line))

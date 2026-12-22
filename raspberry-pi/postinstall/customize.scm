@@ -36,12 +36,14 @@
 ;;; ============================================================================
 ;;; Platform-specific actions (ported from the bash raspberry-pi customize)
 ;;;
-;;; The Pi's bash edited the config with its own sed commands, not with the
-;;; shared lib.sh / guile-config-helper edits, so the shared add-ssh,
-;;; add-desktop and add-packages in lib.scm write different text.  These
-;;; ports run the Pi's exact sed commands through safe-edit-config, so the
-;;; config changes are byte-identical to the bash ones (test-customize.scm,
-;;; section 10, compares against frozen bash results).
+;;; The Pi keeps its own SSH, desktop and packages procedures: their checks,
+;;; prompts, messages and package list are the Pi bash menu's.  The config
+;;; edits themselves go through guile-config-helper (guile-add-service,
+;;; guile-switch-to-desktop and the add-packages command), as the shared
+;;; lib.scm procedures do, so imports land inside the use-modules form and
+;;; nothing is added twice.  The edits used to be the bash menu's own sed
+;;; commands, kept for byte-identical output; that property was given up
+;;; when the sed editor was removed.  See customize_purpose.txt.
 ;;; ============================================================================
 
 (define (config-has? config-file text)
@@ -55,8 +57,8 @@
     (any (lambda (line) (regexp-exec rx line))
          (string-split (read-config config-file) #\newline))))
 
-(define (pi-add-ssh config-file backup-dir)
-  "Port of the Pi's add_ssh: add openssh-service-type with sed."
+(define* (pi-add-ssh config-file backup-dir #:optional (install-root #f))
+  "Port of the Pi's add_ssh: add openssh-service-type (and its module)."
   (msg "Adding SSH Service")
   (if (config-has? config-file "openssh-service-type")
       (begin
@@ -64,16 +66,18 @@
         #t)
       (begin
         (backup-config config-file backup-dir)
-        ;; Add ssh module if not present
-        (unless (config-has? config-file "(gnu services ssh)")
-          (safe-edit-config config-file
-                            "/^(use-modules/a\\             (gnu services ssh)"))
-        ;; Add SSH service to services list
-        (safe-edit-config config-file
-                          "s|(services %base-services)|(services\\n  (append\\n   (list (service openssh-service-type))\\n   %base-services))|")
-        (info "[OK] SSH service added")
-        (info "After reconfigure, SSH will be available on port 22")
-        #t)))
+        (if (guile-add-service config-file
+                               "(gnu services ssh)"
+                               "(service openssh-service-type)"
+                               install-root)
+            (begin
+              (info "[OK] SSH service added")
+              (info "After reconfigure, SSH will be available on port 22")
+              #t)
+            (begin
+              (err "Failed to add SSH service")
+              (err "Please add SSH manually to /etc/config.scm")
+              #f)))))
 
 (define %pi-desktops
   ;; choice -> (name . service type), as in the bash case statement
@@ -89,34 +93,21 @@
         ((string=? choice "0") 'cancel)
         (else 'invalid)))
 
-(define (pi-insert-desktop-service config-file service-type)
-  "The bash add_desktop's three-way service insertion, same sed commands."
-  (let ((add-to-list
-         (format #f "s|(list |(list (service ~a)\\n         |" service-type)))
-    (cond
-     ((config-has? config-file "services %desktop-services")
-      (if (config-line-matches? config-file "services.*append")
-          ;; Already has append, add to list
-          (safe-edit-config config-file add-to-list)
-          ;; Need to convert to append
-          (safe-edit-config
-           config-file
-           (format #f "s|(services %desktop-services)|(services\\n  (append\\n   (list (service ~a))\\n   %desktop-services))|"
-                   service-type))))
-     ((config-has? config-file "services %base-services")
-      ;; Still using %base-services (shouldn't happen after the switch)
-      (safe-edit-config
-       config-file
-       (format #f "s|(services %base-services)|(services\\n  (append\\n   (list (service ~a))\\n   %base-services))|"
-               service-type)))
-     (else
-      ;; Already has append, add to list
-      (safe-edit-config config-file add-to-list)))))
+(define* (pi-insert-desktop-service config-file service-type
+                                    #:optional (install-root #f))
+  "Add (service SERVICE-TYPE) and import (gnu services desktop).  The helper
+   handles every services shape the bash's three sed branches did (a bare
+   %desktop-services or %base-services, or an append list).  Returns #t on
+   success, #f on failure."
+  (guile-add-service config-file
+                     "(gnu services desktop)"
+                     (format #f "(service ~a)" service-type)
+                     install-root))
 
-(define (pi-add-desktop config-file backup-dir)
+(define* (pi-add-desktop config-file backup-dir #:optional (install-root #f))
   "Port of the Pi's add_desktop and its picker (1-4, 0 to cancel).
    Reads the choice from (menu-input-port).  Returns #t when a desktop was
-   added or was already present, #f when cancelled or invalid."
+   added or was already present, #f when cancelled, invalid or failed."
   (msg "Desktop Environment Selection")
   (newline)
   (display "Available desktop environments:\n")
@@ -147,46 +138,63 @@
         (backup-config config-file backup-dir)
 
         ;; Desktop environments require %desktop-services for proper display
-        ;; manager support
-        (when (and (config-has? config-file "%base-services")
-                   (not (config-has? config-file "%desktop-services")))
-          (info "Switching from %base-services to %desktop-services for desktop support...")
-          (safe-edit-config config-file "s|%base-services|%desktop-services|g")
-          (info "[OK] Switched to %desktop-services")
-          (info "  Note: %desktop-services includes NetworkManager and wpa-supplicant")
-          (info "        You may want to remove explicit NetworkManager/wpa-supplicant entries"))
+        ;; manager support.  The helper's switch also imports
+        ;; (gnu services desktop) and drops the services %desktop-services
+        ;; already provides.
+        (let ((switch-ok
+               (or (not (and (config-has? config-file "%base-services")
+                             (not (config-has? config-file "%desktop-services"))))
+                   (begin
+                     (info "Switching from %base-services to %desktop-services for desktop support...")
+                     (and (guile-switch-to-desktop config-file install-root)
+                          (begin
+                            (info "[OK] Switched to %desktop-services")
+                            (info "  Note: %desktop-services includes NetworkManager and wpa-supplicant")
+                            (info "        You may want to remove explicit NetworkManager/wpa-supplicant entries")
+                            #t))))))
+          (cond
+           ((not switch-ok)
+            (err "Could not switch to %desktop-services")
+            (err "Change %base-services to %desktop-services manually in /etc/config.scm")
+            #f)
+           ((not (pi-insert-desktop-service config-file service-type install-root))
+            (err "Failed to add desktop service")
+            (err (format #f "Please add ~a manually to /etc/config.scm" desktop))
+            #f)
+           (else
+            (info (format #f "[OK] ~a desktop added" desktop))
+            (newline)
 
-        ;; Add desktop module if not present
-        (unless (config-has? config-file "(gnu services desktop)")
-          (safe-edit-config config-file
-                            "/^(use-modules/a\\             (gnu services desktop)"))
+            ;; Warn about NetworkManager if %desktop-services is used
+            (when (and (config-has? config-file "%desktop-services")
+                       (or (config-has? config-file "network-manager-service-type")
+                           (config-has? config-file "wpa-supplicant-service-type")))
+              (warn "Note: %desktop-services already includes NetworkManager and wpa-supplicant")
+              (warn "      You may have duplicate entries - remove explicit NetworkManager/wpa-supplicant")
+              (warn "      to avoid 'service provided more than once' errors"))
 
-        (pi-insert-desktop-service config-file service-type)
+            (newline)
+            (info "IMPORTANT: After running 'r' to reconfigure, you will need to:")
+            (info "  1. Log out of your current session")
+            (info "  2. Log back in at the graphical login screen")
+            (info (format #f "  3. Select '~a' from the session menu (if multiple desktops installed)"
+                          desktop))
+            (newline)
+            (info "The display manager will start automatically after reconfigure.")
+            #t))))))))
 
-        (info (format #f "[OK] ~a desktop added" desktop))
-        (newline)
+(define %pi-package-exprs
+  ;; The Pi bash list: the shared list without go.
+  '((specification->package "emacs")
+    (specification->package "git")
+    (specification->package "vim")
+    (specification->package "htop")
+    (specification->package "curl")
+    (specification->package "wget")))
 
-        ;; Warn about NetworkManager if %desktop-services is used
-        (when (and (config-has? config-file "%desktop-services")
-                   (or (config-has? config-file "network-manager-service-type")
-                       (config-has? config-file "wpa-supplicant-service-type")))
-          (warn "Note: %desktop-services already includes NetworkManager and wpa-supplicant")
-          (warn "      You may have duplicate entries - remove explicit NetworkManager/wpa-supplicant")
-          (warn "      to avoid 'service provided more than once' errors"))
-
-        (newline)
-        (info "IMPORTANT: After running 'r' to reconfigure, you will need to:")
-        (info "  1. Log out of your current session")
-        (info "  2. Log back in at the graphical login screen")
-        (info (format #f "  3. Select '~a' from the session menu (if multiple desktops installed)"
-                      desktop))
-        (newline)
-        (info "The display manager will start automatically after reconfigure.")
-        #t)))))
-
-(define (pi-add-packages config-file backup-dir)
+(define* (pi-add-packages config-file backup-dir #:optional (install-root #f))
   "Port of the Pi's add_packages: emacs, git, vim, htop, curl, wget (no go,
-   unlike the shared add-packages)."
+   unlike the shared add-packages), through guile-config-helper add-packages."
   (msg "Adding Common Packages")
   (if (config-has? config-file "specification->package")
       (begin
@@ -194,11 +202,16 @@
         #t)
       (begin
         (backup-config config-file backup-dir)
-        ;; Replace minimal packages with useful defaults
-        (safe-edit-config config-file
-                          "s|(packages %base-packages)|(packages\\n  (append (list (specification->package \"emacs\")\\n                (specification->package \"git\")\\n                (specification->package \"vim\")\\n                (specification->package \"htop\")\\n                (specification->package \"curl\")\\n                (specification->package \"wget\"))\\n          %base-packages))|")
-        (info "[OK] Added: emacs, git, vim, htop, curl, wget")
-        #t)))
+        (if (call-guile-helper config-file "add-packages"
+                               (helper-expression-args %pi-package-exprs)
+                               install-root)
+            (begin
+              (info "[OK] Added: emacs, git, vim, htop, curl, wget")
+              #t)
+            (begin
+              (err "Failed to add packages")
+              (err "Please add them manually to /etc/config.scm")
+              #f)))))
 
 (define (pi-wifi-warning)
   "The `w' option: the bash only printed this warning."
@@ -219,11 +232,11 @@
   (list
    (menu-entry "w" "Add WiFi support (requires nonguix firmware)" pi-wifi-warning)
    (menu-entry "1" "Add SSH service (recommended for headless setup)"
-               (lambda () (pi-add-ssh config-file backup-dir)))
+               (lambda () (pi-add-ssh config-file backup-dir install-root)))
    (menu-entry "2" "Add lightweight desktop (LXDE/Xfce recommended for RPi)"
-               (lambda () (pi-add-desktop config-file backup-dir)))
+               (lambda () (pi-add-desktop config-file backup-dir install-root)))
    (menu-entry "3" "Add common packages (git, vim, emacs, etc.)"
-               (lambda () (pi-add-packages config-file backup-dir)))
+               (lambda () (pi-add-packages config-file backup-dir install-root)))
    (menu-entry "5" "Show nonguix channel info (proprietary software)"
                (lambda () (add-nonguix-info install-root #:generate-default "N")))
    (menu-entry "s" "Install Spacemacs (Emacs distribution)" (recipe "spacemacs"))

@@ -170,6 +170,24 @@ explains is worse than deletion. The loop reproduces that region of the fixture
 byte-for-byte.
 
 
+add-packages and add-firmware
+-----------------------------
+
+add-packages CONFIG-FILE PACKAGE-EXPR... and add-firmware CONFIG-FILE MODULE
+PACKAGE are what the customize menus' packages and firmware options call
+(through call-guile-helper in postinstall/lib.scm).  They replaced sed text
+edits that matched one literal spelling, put imports outside a one-line
+(use-modules (gnu)), and inserted a second firmware field when one existed.
+add-packages adds each expression not already present (compared with
+equal?, which is why add-package-to-packages uses member rather than memq)
+in the field's own shape; an absent field means %base-packages.
+add-firmware imports MODULE with ensure-module and sets an absent firmware
+field to (list PACKAGE) -- replacing the default, as the menu always did --
+or adds PACKAGE to a present one.  Both refuse an argument that is not
+exactly one expression, and both go through run-config-edit and guarded.
+Tests: lib/tests/test-config-helper-edits.scm.
+
+
 Statements of omission
 ----------------------
 

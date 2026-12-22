@@ -81,8 +81,11 @@
           (err "Please add services manually to /etc/config.scm")
           #f)))))))
 
-(define (add-framework-hardware config-file backup-dir)
-  "Add linux-firmware (WiFi/Bluetooth) to the operating-system."
+(define* (add-framework-hardware config-file backup-dir #:optional (install-root #f))
+  "Add linux-firmware (WiFi/Bluetooth) to the operating-system, through
+   guile-config-helper add-firmware: (gnu packages linux) is imported inside
+   the use-modules form, and linux-firmware goes into the one firmware field
+   (set to (list linux-firmware) when the config has none)."
   (msg "Adding Framework 13 Hardware Support")
   (let ((content (read-config config-file)))
     (if (string-contains content "linux-firmware")
@@ -91,16 +94,18 @@
           #t)
         (begin
           (backup-config config-file backup-dir)
-          ;; Add firmware module
-          (unless (string-contains content "(gnu packages linux)")
-            (safe-edit-config config-file
-                              "/^(use-modules/a\\             (gnu packages linux)"))
-          ;; Add firmware to operating-system
-          (safe-edit-config config-file
-                            "/^(operating-system/a\\ (firmware (list linux-firmware))")
-          (info "[OK] Added WiFi/Bluetooth firmware (linux-firmware)")
-          (info "Note: For best results, also add nonguix channel for proprietary firmware")
-          #t))))
+          (if (call-guile-helper config-file "add-firmware"
+                                 (list (format #f "~s" "(gnu packages linux)")
+                                       (format #f "~s" "linux-firmware"))
+                                 install-root)
+              (begin
+                (info "[OK] Added WiFi/Bluetooth firmware (linux-firmware)")
+                (info "Note: For best results, also add nonguix channel for proprietary firmware")
+                #t)
+              (begin
+                (err "Failed to add linux-firmware")
+                (err "Please add (firmware (list linux-firmware)) manually to /etc/config.scm")
+                #f))))))
 
 ;;; ============================================================================
 ;;; The menu, as data
@@ -121,9 +126,9 @@
    (menu-entry "2" "Add desktop environment (GNOME/Xfce/MATE/LXQt)"
                (lambda () (add-desktop config-file backup-dir install-root)))
    (menu-entry "3" "Add common packages (git, vim, emacs, go, etc.)"
-               (lambda () (add-packages config-file backup-dir)))
+               (lambda () (add-packages config-file backup-dir install-root)))
    (menu-entry "4" "Add Framework 13 hardware support (WiFi/BT firmware)"
-               (lambda () (add-framework-hardware config-file backup-dir)))
+               (lambda () (add-framework-hardware config-file backup-dir install-root)))
    (menu-entry "5" "Show nonguix channel info (proprietary software)"
                (lambda () (add-nonguix-info install-root)))
    (menu-entry "6" "Configure console font (for high-DPI displays)"

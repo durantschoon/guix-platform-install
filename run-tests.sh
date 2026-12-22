@@ -132,6 +132,18 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # The add-packages and add-firmware helper commands the customize menus
+    # call. Offline: every config is a private temporary file.
+    echo -e "${YELLOW}Testing Config Helper Package and Firmware Edits...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s lib/tests/test-config-helper-edits.scm; then
+        echo -e "${GREEN}[OK] Config helper package and firmware edit tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Config helper package and firmware edit tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # Guile customize menus (postinstall/lib.scm + the platform customize.scm
     # menus). Offline: string ports instead of /dev/tty, stubbed reconfigure,
     # config edits on copies of postinstall/tests/test-config.scm. Placed

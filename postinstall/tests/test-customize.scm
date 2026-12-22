@@ -9,8 +9,9 @@
 ;;; framework-dual and raspberry-pi customize.scm menus.  Offline: nothing
 ;;; here runs `guix system reconfigure' or `guix pull', touches
 ;;; /etc/config.scm or reads the terminal.  Config edits run on copies of
-;;; postinstall/tests/test-config.scm; the bash results they are compared
-;;; with are frozen as literals (the bash files no longer exist).
+;;; postinstall/tests/test-config.scm.  NetworkManager is compared with a
+;;; bash result frozen as a literal (the bash files no longer exist); the
+;;; edits made through the helper are checked structurally.
 ;;;
 ;;; Run: guile --no-auto-compile -s postinstall/tests/test-customize.scm
 
@@ -81,6 +82,74 @@
 (define (directory-entries dir)
   (filter (lambda (n) (not (member n '("." ".."))))
           (or (scandir dir) '())))
+
+;;; ---------------------------------------------------------------------------
+;;; Structural inspection of an edited config
+;;;
+;;; The menu edits go through guile-config-helper, which reprints what it
+;;; changes, so they are checked by reading the result back with Guile's own
+;;; reader and inspecting the forms, not by comparing text.
+;;; ---------------------------------------------------------------------------
+
+(define (config-forms path)
+  "Every form in PATH read to end of file, or #f when it does not read."
+  (catch #t
+    (lambda ()
+      (call-with-input-file path
+        (lambda (port)
+          (let loop ((forms '()))
+            (let ((form (read port)))
+              (if (eof-object? form)
+                  (reverse forms)
+                  (loop (cons form forms))))))))
+    (lambda _ #f)))
+
+(define (config-os forms)
+  "The first (operating-system ...) form anywhere in FORMS, or #f."
+  (let walk ((x forms))
+    (match x
+      (('operating-system . _) x)
+      ((a . b) (or (walk a) (walk b)))
+      (_ #f))))
+
+(define (os-field-values os name)
+  "The values of every NAME field of OS: one per field, so a duplicated
+   field shows up as a list longer than one."
+  (if os
+      (filter-map (match-lambda
+                    (((? symbol? field) value) (and (eq? field name) value))
+                    (_ #f))
+                  (cdr os))
+      '()))
+
+(define (config-imports forms)
+  "Every module named in a top-level use-modules form."
+  (append-map (match-lambda (('use-modules . mods) mods) (_ '())) forms))
+
+(define (stray-imports forms)
+  "Top-level forms that are a bare module name, e.g. (gnu services base):
+   what a line inserted after a one-line (use-modules (gnu)) becomes."
+  (filter (match-lambda (('gnu . _) #t) (_ #f)) forms))
+
+(define (count-equal tree item)
+  "How many subforms of TREE are equal? to ITEM."
+  (cond ((equal? tree item) 1)
+        ((pair? tree) (+ (count-equal (car tree) item)
+                         (count-equal (cdr tree) item)))
+        (else 0)))
+
+(define (menu-action entries key)
+  "The action of the menu entry KEY in ENTRIES: the procedure the menu
+   itself would run, with the arguments the menu passes."
+  (menu-entry-action (find (lambda (e) (equal? (menu-entry-key e) key)) entries)))
+
+(define (check-config-reads label path)
+  "Checks shared by every structural test; returns the forms (or '())."
+  (let ((forms (config-forms path)))
+    (check (string-append label ": result reads to EOF") forms (file-text path))
+    (check-equal (string-append label ": no import outside the use-modules form")
+                 (if forms (stray-imports forms) 'unread) '())
+    (or forms '())))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Load the library and the four menus (their main does not run on load)
@@ -343,10 +412,10 @@
     (check-equal "CONFIG_FILE is restored in the menu process" (getenv "CONFIG_FILE") #f)))
 
 ;;; ---------------------------------------------------------------------------
-;;; 5. Config edits match the bash versions
+;;; 5. Config edits: NetworkManager against the bash result, the rest structural
 ;;; ---------------------------------------------------------------------------
 
-(section "5. Config edits match the bash versions")
+(section "5. Config edits (NetworkManager against the bash result; the rest structural)")
 
 ;; Captured 2026-12-07 by running the bash add_networkmanager (from
 ;; framework-dual/postinstall/customize at 3b34cd9, with postinstall/lib.sh)
@@ -383,45 +452,16 @@
                  (service network-manager-service-type)) %base-services)))
 ")
 
-;; Captured the same way from the bash add_framework_hardware (identical in
-;; framework/ and framework-dual/ customize).  The single-line use-modules of
-;; the fixture makes sed's append land outside the form: a bash behaviour,
-;; ported as-is (see the report's Open questions).
-(define bash-framework-hardware-result
-  ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-             (gnu packages linux)
-
-(operating-system
- (firmware (list linux-firmware))
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services %base-services))
-")
-
 (define (fresh-config)
   "A copy of the fixture and an empty backup dir: (config . backup-dir)."
   (let ((dir (make-temp-dir)))
     (copy (repo "postinstall/tests/test-config.scm") (string-append dir "/config.scm"))
+    (cons (string-append dir "/config.scm") (string-append dir "/backups"))))
+
+(define (config-from text)
+  "A config holding TEXT and an empty backup dir: (config . backup-dir)."
+  (let ((dir (make-temp-dir)))
+    (write-file (string-append dir "/config.scm") text)
     (cons (string-append dir "/config.scm") (string-append dir "/backups"))))
 
 (match (fresh-config)
@@ -433,64 +473,163 @@
      (check "NetworkManager: a backup exists afterwards"
             (= 1 (length (directory-entries backups)))))))
 
-(match (fresh-config)
-  ((config . backups)
-   (quietly (lambda () (add-framework-hardware config backups)))
-   (check-equal "framework hardware: same config as the bash version (literal)"
-                (file-text config) bash-framework-hardware-result)
-   (check "framework hardware: a backup exists afterwards"
-          (= 1 (length (directory-entries backups))))))
+;;; Framework hardware (menu option 4) in BOTH menus.  The two files define
+;;; add-framework-hardware under the same name, so loading both into this
+;;; module leaves only the last one reachable; each is therefore loaded into
+;;; a module of its own and run through its own menu entry, the code path the
+;;; menu takes.
 
-;; Test 8.  Console font: captured 2026-12-07 by running the bash
-;; add_console_font (postinstall/lib.sh at eb19af1, empty input = default
-;; font solar24x32) on a copy of postinstall/tests/test-config.scm, before
-;; lib.sh was deleted.  sha256 f643d06ddf956388b206360f2bf4c76b01e9ba002c7adfc8b848008768b2bfaf
-(define bash-console-font-result
-  ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu)
-             (gnu services base))
-(gnu services base)
+(define (menu-module path)
+  "PATH (a customize.scm, which loads lib.scm itself) loaded into a fresh
+   module; its main does not run on load."
+  (let ((module (make-fresh-user-module)))
+    ;; Not declarative: the loaded file `load's lib.scm into the module,
+    ;; which Guile warns about for a declarative one.
+    (set-module-declarative?! module #f)
+    (save-module-excursion
+     (lambda ()
+       (set-current-module module)
+       (load (repo path))))
+    module))
+
+(define firmware-present-config
+  ;; A config that already has a firmware field (and no linux-firmware).
+  ";; Firmware already set
+(use-modules (gnu))
 
 (operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\")) %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
+  (host-name \"fw\")
+  (firmware (cons* realtek-firmware %base-firmware))
   (packages %base-packages)
-
-  (services
-   (append (list (service console-font-service-type
-                          (map (lambda (tty)
-                                 (cons tty \"solar24x32\"))
-                               '(\"tty1\" \"tty2\" \"tty3\" \"tty4\" \"tty5\" \"tty6\"))))
-           %base-services)))
+  (services %base-services))
 ")
 
+(for-each
+ (match-lambda
+   ((name path entries-name)
+    (let* ((module (menu-module path))
+           (entries (module-ref module entries-name)))
+      (define (run-option-4 config backups)
+        (car (quietly
+              (lambda ()
+                ((menu-action (entries #:config-file config
+                                       #:backup-dir backups
+                                       #:install-root repository-root)
+                              "4"))))))
+      ;; One-line (use-modules (gnu)), no firmware field.
+      (match (fresh-config)
+        ((config . backups)
+         (let* ((label (string-append name " firmware, field absent"))
+                (ok (run-option-4 config backups))
+                (forms (check-config-reads label config))
+                (fields (os-field-values (config-os forms) 'firmware)))
+           (check (string-append label ": reports success") ok)
+           (check (string-append label ": (gnu packages linux) imported")
+                  (member '(gnu packages linux) (config-imports forms)))
+           (check-equal (string-append label ": the field is (list linux-firmware)")
+                        fields '((list linux-firmware)))
+           (check (string-append label ": a backup exists afterwards")
+                  (= 1 (length (directory-entries backups))))
+           (let ((before (file-text config)))
+             (run-option-4 config backups)
+             (check-equal (string-append label ": second run changes nothing")
+                          (file-text config) before)))))
+      ;; A firmware field already present.
+      (match (config-from firmware-present-config)
+        ((config . backups)
+         (let* ((label (string-append name " firmware, field present"))
+                (ok (run-option-4 config backups))
+                (forms (check-config-reads label config))
+                (fields (os-field-values (config-os forms) 'firmware)))
+           (check (string-append label ": reports success") ok)
+           (check-equal (string-append label ": exactly one firmware field")
+                        (length fields) 1)
+           (check-equal (string-append label ": linux-firmware added once, the rest kept")
+                        fields '((cons* realtek-firmware linux-firmware %base-firmware)))
+           (check (string-append label ": comment kept")
+                  (string-contains (file-text config) ";; Firmware already set"))
+           (let ((before (file-text config)))
+             (run-option-4 config backups)
+             (check-equal (string-append label ": second run changes nothing")
+                          (file-text config) before))))))))
+ '(("framework" "framework/postinstall/customize.scm" framework-menu-entries)
+   ("framework-dual" "framework-dual/postinstall/customize.scm"
+    framework-dual-menu-entries)))
+
+;;; Common packages (lib.scm add-packages), through the framework menu's
+;;; option 3, the way the menu calls it.
+
+(define common-package-exprs
+  '((specification->package "emacs")
+    (specification->package "git")
+    (specification->package "vim")
+    (specification->package "htop")
+    (specification->package "curl")
+    (specification->package "wget")
+    (specification->package "go")))
+
+(define (config-text-with packages-line)
+  (string-append ";; Packages fixture
+(use-modules (gnu))
+
+(operating-system
+  (host-name \"pkgs\")
+" packages-line "  (services %base-services))
+"))
+
+(for-each
+ (match-lambda
+   ((label make-config)
+    (match (make-config)
+      ((config . backups)
+       (let* ((ok (car (quietly
+                        (lambda ()
+                          ((menu-action (framework-dual-menu-entries
+                                         #:config-file config
+                                         #:backup-dir backups
+                                         #:install-root repository-root)
+                                        "3"))))))
+              (forms (check-config-reads label config))
+              (fields (os-field-values (config-os forms) 'packages)))
+         (check (string-append label ": reports success") ok)
+         (check-equal (string-append label ": exactly one packages field")
+                      (length fields) 1)
+         (check (string-append label ": each of the seven packages present once")
+                (every (lambda (expr) (= 1 (count-equal fields expr)))
+                       common-package-exprs)
+                (format #f "~s" fields))
+         (check (string-append label ": %base-packages kept")
+                (= 1 (count-equal fields '%base-packages))
+                (format #f "~s" fields)))))))
+ (list
+  (list "add-packages, (packages %base-packages), one-line use-modules" fresh-config)
+  (list "add-packages, packages field absent"
+        (lambda () (config-from (config-text-with ""))))
+  (list "add-packages, (append (list ...) %base-packages)"
+        (lambda () (config-from (config-text-with
+                                 "  (packages (append (list nss-certs) %base-packages))\n"))))))
+
+;; Console font (lib.scm add-console-font) on the fixture's one-line
+;; (use-modules (gnu)), default font (empty input).
 (match (fresh-config)
   ((guile-config . guile-backups)
-   (let ((ok (car (quietly
-                   (lambda ()
-                     (parameterize ((current-menu-input (open-input-string "\n")))
-                       (add-console-font guile-config guile-backups repository-root)))))))
+   (let* ((label "console font")
+          (ok (car (quietly
+                    (lambda ()
+                      (parameterize ((current-menu-input (open-input-string "\n")))
+                        (add-console-font guile-config guile-backups repository-root))))))
+          (forms (check-config-reads label guile-config))
+          (services (os-field-values (config-os forms) 'services)))
      (check "console font: action reports success" ok)
-     (check "console font: the config changed" (string-contains (file-text guile-config)
-                                                                "console-font-service-type"))
-     (check-equal "console font: same config as the bash version (literal)"
-                  (file-text guile-config) bash-console-font-result)
+     (check-equal "console font: (gnu services base) imported once, inside the form"
+                  (count-equal (config-imports forms) '(gnu services base)) 1)
+     (check-equal "console font: one services field" (length services) 1)
+     (check-equal "console font: one console-font-service-type service"
+                  (count-equal services 'console-font-service-type) 1)
+     (check "console font: the default font is configured"
+            (= 1 (count-equal services "solar24x32")))
+     (check "console font: %base-services kept"
+            (= 1 (count-equal services '%base-services)))
      (check "console font: a backup exists afterwards"
             (= 1 (length (directory-entries guile-backups)))))))
 
@@ -605,322 +744,143 @@
             layout-paths))
 
 ;;; ---------------------------------------------------------------------------
-;;; 10. raspberry-pi menu: config edits match the bash Pi menu
+;;; 10. raspberry-pi menu: config edits, checked structurally
 ;;; ---------------------------------------------------------------------------
 
-(section "10. raspberry-pi menu (frozen bash results)")
+(section "10. raspberry-pi menu (structural checks of the config edits)")
 
-;; Test 3.  Captured 2026-12-07 by running the bash raspberry-pi
-;; add_desktop (raspberry-pi/postinstall/customize at eb19af1, functions
-;; only, choice on stdin) on copies of postinstall/tests/test-config.scm,
-;; before that file was deleted.  Choice 0 left the copy byte-identical.
-;; sha256: 1 ef3527082009c35d4f313373ef57768151e50647553d28a220e77d4ec560ae9b
-;;         2 b4301ee84de7c736273da9e94985ff54d6520a563e835c78e3ca1204722d64b8
-;;         3 31223318758e707fff5e01cd9ca852485b837d7e786ff0f8e386d5e50195c2a1
-;;         4 ca53e6ca40996f43ba0560585523e4c4a4d29077619f222cebf472abac4d7620
-(define bash-pi-desktop-results
-  (list (cons "1" ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-             (gnu services desktop)
+;; The Pi options edit through guile-config-helper.  Each check below
+;; replaces a byte comparison against a frozen bash Pi result: the bash sed
+;; output put imports outside a one-line use-modules form, which these
+;; assertions reject.
 
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
+(define (pi-entries config backups)
+  (raspberry-pi-menu-entries #:config-file config
+                             #:backup-dir backups
+                             #:install-root repository-root))
 
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services
-  (append
-   (list (service gnome-desktop-service-type))
-   %desktop-services)))
-")
-        (cons "2" ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-             (gnu services desktop)
-
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services
-  (append
-   (list (service xfce-desktop-service-type))
-   %desktop-services)))
-")
-        (cons "3" ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-             (gnu services desktop)
-
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services
-  (append
-   (list (service mate-desktop-service-type))
-   %desktop-services)))
-")
-        (cons "4" ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-             (gnu services desktop)
-
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services
-  (append
-   (list (service lxqt-desktop-service-type))
-   %desktop-services)))
-")))
-
-;; The same bash add_desktop, choice 2, on bash-networkmanager-result (a
-;; config that already has (append (list ...))): the "add to list" branch.
-;; sha256 bdeb466d9c1b48d106bc62fcc159a9533ed37e793ef1639795323d528941903a
-(define bash-pi-desktop-on-append-result
-  ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu)
-             (gnu services desktop)
-             (gnu services networking))
-
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\")) %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services
-   (append (list (service xfce-desktop-service-type)
-         (service wpa-supplicant-service-type)
-                 (service network-manager-service-type)) %desktop-services)))
-")
-
-;; Captured the same way from the bash Pi add_ssh and add_packages.
-;; sha256 ssh 1ad314f1e832d9b54884302a811ccde2620f3e70e796351641c17182808017e3
-;;        packages f4345480f9e1179cec4b8d9a0d7f30ad48858e38010fd6c9d0e98a59a654a674
-(define bash-pi-ssh-result
-  ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-             (gnu services ssh)
-
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages %base-packages)
-
-  (services
-  (append
-   (list (service openssh-service-type))
-   %base-services)))
-")
-(define bash-pi-packages-result
-  ";; Test config.scm file for testing guile-config-helper
-(use-modules (gnu))
-
-(operating-system
-  (host-name \"test-system\")
-  (timezone \"America/New_York\")
-
-  (bootloader (bootloader-configuration
-                (bootloader grub-efi-bootloader)
-                (targets '(\"/boot/efi\"))))
-
-  (file-systems (cons* (file-system
-                         (device (file-system-label \"guix-root\"))
-                         (mount-point \"/\")
-                         (type \"ext4\"))
-                       %base-file-systems))
-
-  (users (cons (user-account
-                 (name \"test\")
-                 (group \"users\")
-                 (supplementary-groups '(\"wheel\" \"netdev\")))
-               %base-user-accounts))
-
-  (packages
-  (append (list (specification->package \"emacs\")
-                (specification->package \"git\")
-                (specification->package \"vim\")
-                (specification->package \"htop\")
-                (specification->package \"curl\")
-                (specification->package \"wget\"))
-          %base-packages))
-
-  (services %base-services))
-")
+(define (pi-desktop-on config backups choice)
+  "Run Pi option 2 with CHOICE on CONFIG: (value config-text backup-count output)."
+  (match (quietly (lambda ()
+                    (parameterize ((current-menu-input
+                                    (open-input-string (string-append choice "\n"))))
+                      ((menu-action (pi-entries config backups) "2")))))
+    ((value . output)
+     (list value (file-text config) (length (directory-entries backups)) output))))
 
 (define (pi-desktop-run choice)
-  "Run pi-add-desktop with CHOICE on a fresh fixture copy:
-   (value config-text backup-count output)."
+  "Run Pi option 2 with CHOICE on a fresh fixture copy:
+   (value config-text backup-count output config)."
   (match (fresh-config)
     ((config . backups)
-     (match (quietly (lambda ()
-                       (parameterize ((current-menu-input
-                                       (open-input-string (string-append choice "\n"))))
-                         (pi-add-desktop config backups))))
-       ((value . output)
-        (list value (file-text config) (length (directory-entries backups)) output))))))
+     (append (pi-desktop-on config backups choice) (list config)))))
 
 (define fixture-text (file-text (repo "postinstall/tests/test-config.scm")))
 
+(define (check-pi-desktop label config service-type)
+  "The structural assertions for a Pi desktop result."
+  (let* ((forms (check-config-reads label config))
+         (services (os-field-values (config-os forms) 'services)))
+    (check (string-append label ": %desktop-services replaces %base-services")
+           (and (= 0 (count-equal forms '%base-services))
+                (= 1 (count-equal services '%desktop-services)))
+           (format #f "~s" services))
+    (check-equal (string-append label ": (service " (symbol->string service-type)
+                                ") present once")
+                 (count-equal services `(service ,service-type)) 1)
+    (check-equal (string-append label ": (gnu services desktop) imported once")
+                 (count-equal (config-imports forms) '(gnu services desktop)) 1)
+    forms))
+
 (for-each
  (match-lambda
-   ((choice . expected)
+   ((choice . service-type)
     (match (pi-desktop-run choice)
-      ((value text backups output)
-       (check-equal (format #f "Pi desktop ~a: same config as the bash Pi add_desktop (literal)" choice)
-                    text expected)
+      ((value text backups output config)
+       (check-pi-desktop (format #f "Pi desktop ~a" choice) config service-type)
        (check (format #f "Pi desktop ~a: reports success, one backup" choice)
               (and value (= backups 1)))))))
- bash-pi-desktop-results)
+ '(("1" . gnome-desktop-service-type)
+   ("2" . xfce-desktop-service-type)
+   ("3" . mate-desktop-service-type)
+   ("4" . lxqt-desktop-service-type)))
 
 (match (pi-desktop-run "0")
-  ((value text backups output)
+  ((value text backups output config)
    (check-equal "Pi desktop 0: config unchanged" text fixture-text)
    (check "Pi desktop 0: Cancelled, no backup taken"
           (and (not value) (= backups 0) (string-contains output "Cancelled")))))
 
 (match (pi-desktop-run "9")
-  ((value text backups output)
+  ((value text backups output config)
    (check "Pi desktop invalid choice: [ERROR], config unchanged, no backup"
           (and (not value) (string=? text fixture-text) (= backups 0)
                (string-contains output "Invalid choice")))))
 
-(let* ((dir (make-temp-dir))
-       (config (string-append dir "/config.scm")))
-  (write-file config bash-networkmanager-result)
-  (quietly (lambda ()
-             (parameterize ((current-menu-input (open-input-string "2\n")))
-               (pi-add-desktop config (string-append dir "/backups")))))
-  (check-equal "Pi desktop on an (append (list ...)) config: same as bash (literal)"
-               (file-text config) bash-pi-desktop-on-append-result))
-
-;; Why the Pi keeps its own desktop edit: the shared add-desktop writes
-;; different text for the same choice (it edits through the helper).
-(match (fresh-config)
+;; Choice 2 on a config that already has (append (list ...)) holding the
+;; NetworkManager and wpa-supplicant services %desktop-services provides.
+(match (config-from bash-networkmanager-result)
   ((config . backups)
+   (pi-desktop-on config backups "2")
+   (let* ((label "Pi desktop on an (append (list ...)) config")
+          (forms (check-pi-desktop label config 'xfce-desktop-service-type))
+          (services (os-field-values (config-os forms) 'services)))
+     (check-equal (string-append label ": one services field") (length services) 1)
+     (check (string-append label ": services %desktop-services provides not listed again")
+            (and (= 0 (count-equal services '(service network-manager-service-type)))
+                 (= 0 (count-equal services '(service wpa-supplicant-service-type))))
+            (format #f "~s" services))
+     (check-equal (string-append label ": (gnu services networking) still imported once")
+                  (count-equal (config-imports forms) '(gnu services networking)) 1))))
+
+;; The Pi desktop option and the shared add-desktop now make the same edit
+;; (both switch the base, then add the service through the helper).
+(match (list (pi-desktop-run "1") (fresh-config))
+  (((_ _ _ _ pi-config) (config . backups))
    (quietly (lambda ()
               (parameterize ((current-menu-input (open-input-string "1\n")))
                 (add-desktop config backups repository-root))))
-   (check "shared add-desktop is NOT byte-identical to the Pi bash (so the Pi ports its own)"
-          (not (string=? (file-text config) (cdr (assoc "1" bash-pi-desktop-results)))))))
+   (check "shared add-desktop and Pi desktop 1 write the same forms"
+          (equal? (config-forms config) (config-forms pi-config)))))
 
 (match (fresh-config)
   ((config . backups)
-   (quietly (lambda () (pi-add-ssh config backups)))
-   (check-equal "Pi SSH: same config as the bash Pi add_ssh (literal)"
-                (file-text config) bash-pi-ssh-result)
-   (let ((before (file-text config)))
-     (quietly (lambda () (pi-add-ssh config backups)))
-     (check-equal "Pi SSH: second run changes nothing" (file-text config) before))))
+   (let* ((run (lambda ()
+                 (car (quietly (lambda () ((menu-action (pi-entries config backups) "1")))))))
+          (ok (run))
+          (label "Pi SSH")
+          (forms (check-config-reads label config))
+          (services (os-field-values (config-os forms) 'services)))
+     (check "Pi SSH: reports success" ok)
+     (check-equal "Pi SSH: (gnu services ssh) imported once"
+                  (count-equal (config-imports forms) '(gnu services ssh)) 1)
+     (check-equal "Pi SSH: (service openssh-service-type) present once"
+                  (count-equal services '(service openssh-service-type)) 1)
+     (check "Pi SSH: %base-services kept"
+            (= 1 (count-equal services '%base-services)))
+     (let ((before (file-text config)))
+       (run)
+       (check-equal "Pi SSH: second run changes nothing" (file-text config) before)))))
+
+(define pi-package-exprs
+  (filter (lambda (expr) (not (equal? expr '(specification->package "go"))))
+          common-package-exprs))
 
 (match (fresh-config)
   ((config . backups)
-   (quietly (lambda () (pi-add-packages config backups)))
-   (check-equal "Pi packages: same config as the bash Pi add_packages (literal)"
-                (file-text config) bash-pi-packages-result)))
+   (let* ((ok (car (quietly (lambda () ((menu-action (pi-entries config backups) "3"))))))
+          (label "Pi packages")
+          (forms (check-config-reads label config))
+          (fields (os-field-values (config-os forms) 'packages)))
+     (check "Pi packages: reports success" ok)
+     (check-equal "Pi packages: exactly one packages field" (length fields) 1)
+     (check "Pi packages: the six packages present once each"
+            (every (lambda (expr) (= 1 (count-equal fields expr))) pi-package-exprs)
+            (format #f "~s" fields))
+     (check-equal "Pi packages: no go"
+                  (count-equal fields '(specification->package "go")) 0)
+     (check "Pi packages: %base-packages kept"
+            (= 1 (count-equal fields '%base-packages))))))
 
 ;; Test 4: `w' prints the warning and changes nothing.
 (match (fresh-config)

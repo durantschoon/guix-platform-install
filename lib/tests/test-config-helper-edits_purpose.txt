@@ -1,0 +1,46 @@
+lib/tests/test-config-helper-edits.scm -- purpose and justification
+===================================================================
+
+What this file is for
+---------------------
+
+It tests the two guile-config-helper commands the customize menus use for
+packages and firmware: add-packages and add-firmware.  It runs the helper as
+a child process, the way postinstall/lib.scm's call-guile-helper does, on
+small configs written to a private mkdtemp directory.  Nothing runs as root
+and nothing touches /etc, the home directory or the network.
+
+Registered in run-tests.sh next to test-config-helper-comments.scm, before
+the GIPS suites, so a GIPS failure (which stops the runner) cannot skip it.
+
+
+What it checks, and why that way
+--------------------------------
+
+- add-packages on four packages shapes: (packages %base-packages), an
+  absent field, (append (list ...) %base-packages) and cons*.  Each package
+  is present once, the base list is kept, comments survive, and a second
+  run writes nothing (bytes unchanged, "Already set" printed).
+- A packages field already holding the same expression gets no second
+  copy: the comparison is equal?, and the check fails if it were memq.
+- add-firmware with the field absent (it becomes (list linux-firmware)),
+  present as cons* (one field, package added once) and present as
+  %base-firmware; the module goes inside a one-line (use-modules (gnu)) and
+  never outside it; a second run writes nothing.
+- Refusals: no operating-system form, and an argument holding two
+  expressions, both exit 1 with [ERROR] and leave the file as it was.
+- The usage text names both commands.
+
+The assertions are structural: the result is read back with Guile's
+`read' to end of file and the forms are inspected.  The edits used to be
+sed text edits checked against frozen text; what matters is that the
+config reads, its imports are inside the use-modules form and nothing is
+duplicated, not the exact layout the printer chooses.
+
+
+Statements of omission
+----------------------
+
+- No `guix system' evaluation of the results: that needs guix and is the
+  comment suite's single, optional check.  The forms written here are the
+  ones the menus already wrote; only where they land changed.

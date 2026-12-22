@@ -395,36 +395,6 @@
   (call-guile-helper config-file "switch-to-desktop" '() install-root))
 
 ;;; ============================================================================
-;;; Safe config editing
-;;; ============================================================================
-
-(define (safe-edit-config config-file sed-command)
-  "Apply sed command to config file safely via temp file.
-   sed-command: sed command string (e.g., 's/old/new/')"
-  (let ((tmp-file (tmpnam)))
-    ;; Copy config to temp file (readable by user)
-    (let ((copy-cmd (if (access? config-file W_OK)
-                        (format #f "cp ~s ~s" config-file tmp-file)
-                        (format #f "sudo cp ~s ~s && sudo chown ~a ~s"
-                                config-file tmp-file
-                                (getenv "USER") tmp-file))))
-      (unless (zero? (system copy-cmd))
-        (err "Failed to copy config to temp file")
-        (throw 'copy-failed)))
-
-    ;; Apply sed command to temp file
-    (let ((sed-cmd (format #f "sed -i '~a' ~s" sed-command tmp-file)))
-      (system sed-cmd))
-
-    ;; Copy back
-    (let ((copy-back (if (access? config-file W_OK)
-                         (format #f "cp ~s ~s" tmp-file config-file)
-                         (format #f "sudo cp ~s ~s" tmp-file config-file))))
-      (system copy-back))
-
-    (delete-file tmp-file)))
-
-;;; ============================================================================
 ;;; Service addition functions
 ;;; ============================================================================
 
@@ -752,11 +722,8 @@
                (font-name (if (string-null? trimmed) "solar24x32" trimmed)))
           (backup-config config-file backup-dir)
 
-          ;; Add console-font-service-type module if needed
-          (unless (string-contains (read-config config-file) "(gnu services base)")
-            (safe-edit-config config-file
-                              "/^(use-modules/a\\             (gnu services base)"))
-
+          ;; guile-add-service imports (gnu services base) itself, inside the
+          ;; use-modules form; no separate module edit is needed.
           (if (guile-add-service config-file
                                  "(gnu services base)"
                                  (console-font-service-expr font-name)
@@ -780,8 +747,25 @@
 ;;; Package management
 ;;; ============================================================================
 
-(define (add-packages config-file backup-dir)
-  "Add common packages to config file.
+(define %common-package-exprs
+  ;; The packages menu option 3 adds, as config expressions.
+  '((specification->package "emacs")
+    (specification->package "git")
+    (specification->package "vim")
+    (specification->package "htop")
+    (specification->package "curl")
+    (specification->package "wget")
+    (specification->package "go")))
+
+(define (helper-expression-args exprs)
+  "EXPRS as call-guile-helper arguments: each written as Scheme text, then
+   quoted for the shell the way guile-add-service quotes its arguments."
+  (map (lambda (expr) (format #f "~s" (format #f "~s" expr))) exprs))
+
+(define* (add-packages config-file backup-dir #:optional (install-root #f))
+  "Add common packages to config file, through guile-config-helper
+   add-packages: each package is added once to whatever packages field the
+   config has (an absent field means %base-packages).
    Returns #t on success, #f on failure."
   (msg "Adding Common Packages")
 
@@ -794,12 +778,16 @@
         (begin
           (backup-config config-file backup-dir)
 
-          ;; Replace minimal packages with useful defaults
-          (safe-edit-config config-file
-                            "s|(packages %base-packages)|(packages\\n  (append (list (specification->package \"emacs\")\\n                (specification->package \"git\")\\n                (specification->package \"vim\")\\n                (specification->package \"htop\")\\n                (specification->package \"curl\")\\n                (specification->package \"wget\")\\n                (specification->package \"go\"))\\n          %base-packages))|")
-
-          (info "[OK] Added: emacs, git, vim, htop, curl, wget, go")
-          #t))))
+          (if (call-guile-helper config-file "add-packages"
+                                 (helper-expression-args %common-package-exprs)
+                                 install-root)
+              (begin
+                (info "[OK] Added: emacs, git, vim, htop, curl, wget, go")
+                #t)
+              (begin
+                (err "Failed to add packages")
+                (err "Please add them manually to /etc/config.scm")
+                #f))))))
 
 ;;; ============================================================================
 ;;; Nonguix channel management
