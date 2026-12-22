@@ -103,7 +103,7 @@ Example review record:
 
 The review/reaper implementation is an offline controller surface. It adds no
 daemon, retained-instance mode, automatic adoption, MCP server, or OCI
-inventory mutation. A live OCI acceptance run is outside this stage.
+inventory mutation. A live OCI acceptance run is not part of it.
 
 ## Repeatability and pre-authorization
 

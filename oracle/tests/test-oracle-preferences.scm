@@ -615,7 +615,7 @@
     (check "preferences.scm never reads (current-input-port) for prompts"
            (not (string-contains text "(read-line (current-input-port))")))
     ;; The offer must be an offer.  A bare `guix system reconfigure` reachable
-    ;; without a prompt is the thing this stage is not allowed to ship.
+    ;; without a prompt is the thing preferences.scm must not ship.
     (check "preferences.scm offers reconfigure rather than assuming it"
            (string-contains text "reconfigure"))))
 

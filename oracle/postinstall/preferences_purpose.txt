@@ -277,7 +277,7 @@ invocation, but it means fetching and executing code over the network from a
 script whose whole job is editing /etc, without the manifest verification that
 bootstrap-installer.sh does for exactly this reason. If the one-liner is
 wanted, it should go through the same verification path, which is more than
-this stage should decide on its own.
+this script should decide on its own.
 
 
 10. WHY VALIDATION HAPPENS BEFORE THE WRITE

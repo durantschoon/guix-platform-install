@@ -1056,7 +1056,7 @@
                             bash-call-patterns))
               (code-lines text)))
 
-;; The detectors detect (each sample is the kind of line this stage removed).
+;; The detectors detect (each sample is the kind of bash call the Guile ports removed).
 (for-each
  (match-lambda
    ((label sample)

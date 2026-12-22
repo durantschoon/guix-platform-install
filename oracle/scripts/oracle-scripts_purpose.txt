@@ -78,7 +78,7 @@ Expired-run review/reaper
 Statement of omission: expired timestamps never authorize deletion, and old
 checkpoints without a recorded expiry remain protected. There is no OCI
 inventory scan, implicit adoption, daemon, retained-instance mode, or MCP
-facade; each would expand lifecycle authority beyond this stage.
+facade; each would expand the review/reaper's lifecycle authority.
 
 Statement of omission: `logs` reads only files beneath the caller-supplied run
 directory, and `collect` targets only the OCID recorded in that run. Neither
@@ -398,7 +398,7 @@ full_output_path=none.  It is tempting to keep an unbounded second copy on the
 guest, but permanent guest loss would make that location misleading evidence;
 no full-output location is claimed when none is durably retained.
 
-Statement of omission: this stage adds no lifecycle state, automatic instance
+Statement of omission: the contract adds no lifecycle state, automatic instance
 retention, synchronization, task joining, daemon, MCP server, implicit command
 allowlist, credential forwarding, or cloud mutation path.  Those change the
 controller architecture and remain deferred.
