@@ -49,7 +49,7 @@ This checklist tracks remaining work for the guix-platform-install project.
 - Restart checkpoint: `docs/ORACLE_VALIDATION_CHECKPOINT.md` (update after
   every meaningful live-cloud action)
 - Staged plan: `docs/ORACLE_VALIDATION_STAGES.md`
-- ✅ Mixed planner/executor policy recorded in `MODEL.md`
+- ✅ Mixed planner/executor policy recorded
 - ✅ Stage 0 metadata-only SSH probe implemented with offline coverage
 - ✅ OV-0 controller foundation and measured live failure preserved; diagnostic
   instance and boot volume terminated

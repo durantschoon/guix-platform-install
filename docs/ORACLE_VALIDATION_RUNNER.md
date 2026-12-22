@@ -59,8 +59,7 @@ make oracle-run IMAGE_ID=ocid1.image... SUBNET_ID=ocid1.subnet... \
 
 This is a validation executor, not a remote autonomous agent.  Builds, tests,
 polling, transfer, and logging are deterministic programs.  The model that
-writes code consumes only the summarized result and evidence paths.  See
-[`MODEL.md`](../MODEL.md) for the planner/executor policy.
+writes code consumes only the summarized result and evidence paths.
 
 ## Trust boundary
 
