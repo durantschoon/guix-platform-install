@@ -184,7 +184,8 @@ Statements of omission
 - No Guile module (define-module): the menus `load' this file into
   (guile-user), as cloudzy already did.  A module would need a load path the
   installed tree does not set up.
-- The raspberry-pi SSH, desktop and packages edits are not here: the Pi's
-  bash used its own sed commands, which write different text from the
-  shared edits, so they live in raspberry-pi/postinstall/customize.scm
+- The raspberry-pi SSH, desktop and packages edits are not here: they call
+  the same structural guile-config-helper edits (guile-add-service,
+  guile-switch-to-desktop, add-packages) with the Pi's own desktop choices
+  and package list, so they live in raspberry-pi/postinstall/customize.scm
   (see its purpose file).

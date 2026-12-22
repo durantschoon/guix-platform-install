@@ -276,7 +276,7 @@
 ;;; 6-7. Gexps stay spelled #~ and #$, not (gexp ...) / (ungexp ...).
 ;;; ---------------------------------------------------------------------------
 ;;;
-;;; Stage 03 read #~ through read-hash-extend into (gexp ...).  That evaluated
+;;; The old reader read #~ through read-hash-extend into (gexp ...).  That evaluated
 ;;; correctly and was still wrong to WRITE: it silently rewrote the user's file
 ;;; into a spelling no Guix manual uses.  (guix read-print) round-trips the
 ;;; reader syntax, so the check is that the file still looks like the file.
@@ -396,11 +396,11 @@
 ;;; 11. The read-hash-extend gexp reader is gone.
 ;;; ---------------------------------------------------------------------------
 ;;;
-;;; (guix read-print) parses gexps natively, so the stage-03 reader is dead
+;;; (guix read-print) parses gexps natively, so the read-hash-extend reader is dead
 ;;; code.  Left in place it would be a second, divergent answer to the same
 ;;; question -- and the one that rewrites #~ into (gexp ...).
 
-(section "11. The stage-03 gexp reader has been removed")
+(section "11. The read-hash-extend gexp reader has been removed")
 
 (let ((source (read-text helper-file)))
   (check "install-gexp-reader! is gone from the helper"

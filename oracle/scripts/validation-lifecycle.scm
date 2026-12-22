@@ -121,7 +121,7 @@
                 (lambda (port) (display "HANDED_OFF confirmed by fresh OCI read\n" port)))
               (say "[OK] handed off protected instance " instance))))))))
 
-(define (stage6-now)
+(define (review-now)
   (strftime "%Y-%m-%dT%H:%M:%SZ" (gmtime (current-time))))
 
 (define (review-record root path state now)
@@ -147,7 +147,7 @@
             (state (validation-read-state path)))
        (display (validation-review-json
                  (if state
-                     (review-record root path state (stage6-now))
+                     (review-record root path state (review-now))
                      `((run-id . ,name) (decision . "protected")
                        (reason . "malformed-state") (evidence-path . ,path))))
        (newline)))
@@ -168,7 +168,7 @@
   "Reap only reviewed local candidates after a fresh exact-OCID OV-3 read."
   (unless yes? (die "reap requires explicit --yes after review"))
   (unless (file-is-directory? root) (die "reap root is missing: " root))
-  (let ((now (stage6-now)))
+  (let ((now (review-now)))
     (for-each
      (lambda (name)
        (let* ((run-dir (string-append root "/" name))

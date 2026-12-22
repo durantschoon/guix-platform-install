@@ -150,7 +150,7 @@
 (define %validation-default-output-bytes 1048576)
 (define %validation-maximum-output-bytes 16777216)
 
-;; Stage 6 review/reaper records are deliberately a separate, additive
+;; Review/reaper records are deliberately a separate, additive
 ;; interface.  Expiry is evidence for review; the existing ownership gate is
 ;; the only deletion authority.
 (define %validation-review-schema-version 1)

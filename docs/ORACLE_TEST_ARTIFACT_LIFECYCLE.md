@@ -98,7 +98,7 @@ failed termination attempts are appended to `reaper-outcomes.jsonl`, with
 Example review record:
 
 ```json
-{"schema_version":1,"run_id":"20260827T120000Z-stage6","execution_id":"exec-stage6","instance_ocid":"ocid1.instance.example","expires_at":"2026-08-27T00:00:00Z","decision":"eligible","reason":"expired-awaiting-fresh-ownership","evidence_path":".../state.scm"}
+{"schema_version":1,"run_id":"20260827T120000Z-review","execution_id":"exec-review","instance_ocid":"ocid1.instance.example","expires_at":"2026-08-27T00:00:00Z","decision":"eligible","reason":"expired-awaiting-fresh-ownership","evidence_path":".../state.scm"}
 ```
 
 The review/reaper implementation is an offline controller surface. It adds no

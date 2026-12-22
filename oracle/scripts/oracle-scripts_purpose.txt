@@ -68,7 +68,7 @@ Statement of omission: there is no name-based destroy, bulk cleanup, adoption,
 or HANDED_OFF-to-IN_TEST transition. Each would widen deletion authority and
 requires a separate explicit design and user instruction.
 
-Stage 06 review/reaper additions
+Expired-run review/reaper
                     review enumerates only local checkpoint directories and
                     emits protected/eligible facts; reap requires --yes and a
                     fresh exact-OCID OV-3 read immediately before termination.
@@ -378,7 +378,7 @@ or terminate manually.  A failed validation is terminated by default.
 --keep-on-failure is opt-in because an unenforced promise to clean up later is
 not a lifecycle policy.
 
-BOUNDED ONE-SHOT CONTRACT (Stage 05)
+BOUNDED ONE-SHOT CONTRACT
 
 The request, status, and result surfaces have independent schema-version
 constants.  run-id, execution-id, instance OCID, and source SHA-256 are stored
@@ -403,7 +403,7 @@ retention, synchronization, task joining, daemon, MCP server, implicit command
 allowlist, credential forwarding, or cloud mutation path.  Those change the
 controller architecture and remain deferred.
 
-STAGE 07 RELEASE-CANDIDATE PACKAGING
+RELEASE-CANDIDATE PACKAGING
 
 The `oracle-run` Make target is a stable, discoverable wrapper around the
 existing `validate.scm start` controller. It deliberately forwards IMAGE_ID,
@@ -413,13 +413,13 @@ for the exact local run directory; the pure `validation-checkpoint-resumable?`
 predicate is the offline rehearsal boundary and requires matching run,
 execution, and instance identities.
 
-STATEMENT OF OMISSION: Stage 07 does not add a second controller, automatic
+STATEMENT OF OMISSION: the packaging does not add a second controller, automatic
 restart, retained instances, a daemon, task joining, MCP facade, inventory
 adoption, or live OCI acceptance. The release gate remains a human-verified
 run from a hashed snapshot followed by exact-instance termination evidence.
 
 ========================================================================
-gips-validation-workload.scm (Stage 12)
+gips-validation-workload.scm
 ========================================================================
 Defines the deterministic guest workload and result parser for validating GIPS
 substitute publishing, narinfo signing, and retrieval on disposable cloud

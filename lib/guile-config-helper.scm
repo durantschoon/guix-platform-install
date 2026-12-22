@@ -21,7 +21,7 @@
 ;;; they live.
 ;;;
 ;;; It also parses #~ / #$ / #$@ / #+ / #+@ natively and prints them back in
-;;; that same spelling, which is why the stage-03 reader-macro workaround that
+;;; that same spelling, which is why the reader-macro workaround that
 ;;; used to live here is gone.  See lib/guile-config-helper_purpose.txt.
 ;;;
 ;;; Resolved at run time rather than with `use-modules' so that a machine

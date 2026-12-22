@@ -76,9 +76,9 @@
 (define macos-oci-source (read-text macos-oci-client))
 (define makefile-source (read-text makefile))
 
-(define stage6-good
-  `((schema . 1) (run-id . "20260827T120000Z-stage6")
-    (execution-id . "exec-stage6") (managed-by . "guix-platform-install")
+(define review-good
+  `((schema . 1) (run-id . "20260827T120000Z-review")
+    (execution-id . "exec-review") (managed-by . "guix-platform-install")
     (artifact-state . "IN_TEST") (resource-type . "instance")
     (instance-ocid . "ocid1.instance.fixture")
     (expires-at . "2020-01-01T00:00:00Z")
@@ -702,7 +702,7 @@
        (and (string-contains guest-runner-source "timeout \" timeout-text")
             (string-contains guest-runner-source "(define (event kind payload)")
             (string-contains guest-runner-source "(force-output journal)")))
-(check "Stage 05 adds no daemon, MCP, retained default, or cloud mutation path"
+(check "one-shot contract adds no daemon, MCP, retained default, or cloud mutation path"
        (and (not (string-contains validate-source "mcp"))
             (not (string-contains validate-source "daemon"))
             (not (string-contains validate-source "sync"))
@@ -720,56 +720,56 @@
             (string-contains probe-source "probe cleanup failed")))
 
 ;;; ---------------------------------------------------------------------------
-;;; Stage 06 expired-run review and reaper policy
+;;; Expired-run review and reaper policy
 
 (check "expired review is eligible only with complete local facts"
-       (equal? (validation-review-decision stage6-good "2026-08-27T00:00:00Z")
+       (equal? (validation-review-decision review-good "2026-08-27T00:00:00Z")
                '(eligible . "expired-awaiting-fresh-ownership")))
 (check "unexpired review remains protected"
        (equal? (validation-review-decision
-                (acons 'expires-at "2099-01-01T00:00:00Z" stage6-good)
+                (acons 'expires-at "2099-01-01T00:00:00Z" review-good)
                 "2026-08-27T00:00:00Z")
                '(protected . "unexpired")))
 (check "handoff and malformed facts remain protected"
        (and (equal? (validation-review-decision
-                     (acons 'artifact-state "HANDED_OFF" stage6-good)
+                     (acons 'artifact-state "HANDED_OFF" review-good)
                      "2026-08-27T00:00:00Z") '(protected . "handed-off"))
             (equal? (validation-review-decision
-                     (acons 'instance-ocid #f stage6-good)
+                     (acons 'instance-ocid #f review-good)
                      "2026-08-27T00:00:00Z")
                     '(protected . "missing-or-malformed-instance-ocid"))))
 (check "review and reaper schemas expose identities, expiry, decision, and evidence"
        (and (string-contains (validation-review-json
-                              (append stage6-good
+                              (append review-good
                                       '((decision . "eligible") (reason . "expired")
                                         (evidence-path . "/tmp/run/state.scm"))))
                             "\"schema_version\":1")
             (string-contains (validation-reaper-json
-                              (append stage6-good
+                              (append review-good
                                       '((decision . "authorized") (outcome . "terminated")
                                         (evidence-path . "/tmp/run/state.scm"))))
-                            "\"execution_id\":\"exec-stage6\"")))
+                            "\"execution_id\":\"exec-review\"")))
 (check "lifecycle exposes explicit review/reap and fresh termination gate"
        (and (string-contains lifecycle-source "review|reap")
             (string-contains lifecycle-source "validation-review-decision")
             (string-contains lifecycle-source "oci-instance-ownership")
             (string-contains lifecycle-source "oci-terminate-instance/status")
             (string-contains lifecycle-source "reap requires explicit --yes")))
-(check "stage 06 adds no adoption, daemon, MCP, or inventory mutation"
+(check "review/reaper adds no adoption, daemon, MCP, or inventory mutation"
        (and (not (string-contains lifecycle-source "instance list"))
             (not (string-contains lifecycle-source "mcp"))
             (not (string-contains lifecycle-source "daemon"))
             (string-contains lifecycle-source "immediate local checkpoint directories")))
 
 ;;; ---------------------------------------------------------------------------
-;;; Stage 07 packaged one-shot and exact restart rehearsal
+;;; Packaged one-shot and exact restart rehearsal
 
-(define stage7-checkpoint
+(define restart-checkpoint
   `((schema . 1) (kind . oracle-validation)
-    (run-id . "20260827T120000Z-stage7") (execution-id . "exec-stage7")
+    (run-id . "20260827T120000Z-restart") (execution-id . "exec-restart")
     (artifact-state . "IN_TEST") (resource-type . "instance")
-    (phase . running) (instance-ocid . "ocid1.instance.stage7")
-    (source-sha256 . "sha-stage7") (operation-scope . (terminate))))
+    (phase . running) (instance-ocid . "ocid1.instance.restart")
+    (source-sha256 . "sha-restart") (operation-scope . (terminate))))
 
 (check "packaged one-shot target forwards explicit cloud and guest inputs"
        (and (string-contains makefile-source "oracle-run oracle-one-shot")
@@ -780,39 +780,39 @@
             (not (string-contains makefile-source "PRIVATE"))))
 (check "restart rehearsal accepts only exact resumable identity"
        (and (validation-checkpoint-resumable?
-             stage7-checkpoint "20260827T120000Z-stage7" "exec-stage7"
-             "ocid1.instance.stage7")
+             restart-checkpoint "20260827T120000Z-restart" "exec-restart"
+             "ocid1.instance.restart")
             (not (validation-checkpoint-resumable?
-                  stage7-checkpoint "20260827T120000Z-other" "exec-stage7"
-                  "ocid1.instance.stage7"))
+                  restart-checkpoint "20260827T120000Z-other" "exec-restart"
+                  "ocid1.instance.restart"))
             (not (validation-checkpoint-resumable?
-                  stage7-checkpoint "20260827T120000Z-stage7" "exec-other"
-                  "ocid1.instance.stage7"))
+                  restart-checkpoint "20260827T120000Z-restart" "exec-other"
+                  "ocid1.instance.restart"))
             (not (validation-checkpoint-resumable?
-                  stage7-checkpoint "20260827T120000Z-stage7" "exec-stage7"
+                  restart-checkpoint "20260827T120000Z-restart" "exec-restart"
                   "ocid1.instance.other"))))
 (check "pre-launch restart does not invent an instance identity"
        (let ((prepared (validation-state-set
-                        (validation-state-set stage7-checkpoint 'phase 'prepared)
+                        (validation-state-set restart-checkpoint 'phase 'prepared)
                         'instance-ocid #f)))
          (and (validation-checkpoint-resumable?
-               prepared "20260827T120000Z-stage7" "exec-stage7" #f)
+               prepared "20260827T120000Z-restart" "exec-restart" #f)
               (not (validation-checkpoint-resumable?
-                    prepared "20260827T120000Z-stage7" "exec-stage7"
+                    prepared "20260827T120000Z-restart" "exec-restart"
                     "ocid1.instance.guess")))))
 (check "restart rehearsal refuses terminal, handed-off, malformed, and ambiguous records"
        (and (not (validation-checkpoint-resumable?
-                  (validation-state-set stage7-checkpoint 'phase 'complete)
-                  "20260827T120000Z-stage7" "exec-stage7" "ocid1.instance.stage7"))
+                  (validation-state-set restart-checkpoint 'phase 'complete)
+                  "20260827T120000Z-restart" "exec-restart" "ocid1.instance.restart"))
             (not (validation-checkpoint-resumable?
-                  (validation-state-set stage7-checkpoint 'artifact-state "HANDED_OFF")
-                  "20260827T120000Z-stage7" "exec-stage7" "ocid1.instance.stage7"))
+                  (validation-state-set restart-checkpoint 'artifact-state "HANDED_OFF")
+                  "20260827T120000Z-restart" "exec-restart" "ocid1.instance.restart"))
             (not (validation-checkpoint-resumable?
-                  (validation-state-set stage7-checkpoint 'execution-id #f)
-                  "20260827T120000Z-stage7" "exec-stage7" "ocid1.instance.stage7"))
+                  (validation-state-set restart-checkpoint 'execution-id #f)
+                  "20260827T120000Z-restart" "exec-restart" "ocid1.instance.restart"))
             (not (validation-checkpoint-resumable?
-                  stage7-checkpoint "20260827T120000Z-stage7" "" "ocid1.instance.stage7"))))
-(check "Stage 07 source keeps one-shot boundaries and excludes expansion paths"
+                  restart-checkpoint "20260827T120000Z-restart" "" "ocid1.instance.restart"))))
+(check "packaged source keeps one-shot boundaries and excludes expansion paths"
        (and (not (string-contains validate-source "mcp"))
             (not (string-contains validate-source "daemon"))
             (not (string-contains validate-source "instance stop"))))

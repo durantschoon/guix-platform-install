@@ -46,10 +46,11 @@ to ~/.config/guix-customize/backups as before.
 add-networkmanager, add-framework-hardware
 ------------------------------------------
 
-The two platform-only procedures of the bash menu, ported line for line:
-the same grep checks (as string-contains), backup first, the same
-guile-config-helper add-service calls and the same sed append for the
-firmware.  NetworkManager needs wpa-supplicant (it provides the
+The two platform-only procedures of the bash menu: the same grep checks
+(as string-contains), backup first, the same guile-config-helper
+add-service calls, and guile-config-helper add-firmware for the firmware
+(it imports (gnu packages linux) and puts linux-firmware in the one
+firmware field).  NetworkManager needs wpa-supplicant (it provides the
 wireless-daemon), so wpa-supplicant is added first unless present.
 
 add-framework-hardware is also in framework/postinstall/customize.scm.  It

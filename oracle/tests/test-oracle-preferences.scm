@@ -110,9 +110,9 @@
 (define record-has-field?   (helper 'record-has-field?))
 (define collect-forms       (helper 'collect-forms))
 (define user-account-form?  (helper 'user-account-form?))
-;;; read-config replaces the stage-03 read-config/gexp, which no longer exists:
+;;; read-config replaces the old read-config/gexp, which no longer exists:
 ;;; (guix read-print) parses gexps natively, so the read-hash-extend variant was
-;;; deleted in stage 04 and the ordinary reader is now the gexp-capable one.
+;;; deleted in 3a364db and the ordinary reader is now the gexp-capable one.
 (define read-config         (helper 'read-config))
 
 ;;; blank? is true for comments, vertical space and page breaks alike -- every
@@ -435,8 +435,8 @@
     (check "a config containing #~ and #$ can be read at all"
            (= 3 (length before))
            (format #f "read ~a forms" (length before)))
-    ;; Stage 03 asserted here that #~ read as (gexp ...) and #$ as (ungexp ...),
-    ;; which was true of the read-hash-extend reader it had just added.  Stage 04
+    ;; f9dff27 asserted here that #~ read as (gexp ...) and #$ as (ungexp ...),
+    ;; which was true of the read-hash-extend reader it had just added.  3a364db
     ;; deleted that reader: (guix read-print) keeps gexps in their own syntax
     ;; both ways, so the assertion is inverted -- the round trip must NOT
     ;; rewrite #~ into (gexp ...).  That spelling is what a human then has to

@@ -150,7 +150,7 @@
                           (begin
                             (info "[OK] Switched to %desktop-services")
                             (info "  Note: %desktop-services includes NetworkManager and wpa-supplicant")
-                            (info "        You may want to remove explicit NetworkManager/wpa-supplicant entries")
+                            (info "        so the switch removed the explicit NetworkManager/wpa-supplicant entries")
                             #t))))))
           (cond
            ((not switch-ok)

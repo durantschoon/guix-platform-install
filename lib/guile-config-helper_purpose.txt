@@ -65,16 +65,16 @@ than answering it: the comment is between the same two neighbours it was always
 between, whatever happens to the line numbers.
 
 
-Why the stage-03 gexp reader was DELETED
-----------------------------------------
+Why the read-hash-extend gexp reader was DELETED
+------------------------------------------------
 
-Stage 03 added `install-gexp-reader!', which used read-hash-extend to map
+Commit f9dff27 added `install-gexp-reader!', which used read-hash-extend to map
 #~ / #$ / #$@ / #+ / #+@ onto (gexp ...) / (ungexp ...) / etc., plus a
 `read-config/gexp' variant that installed it. That was a correct workaround for
 a real problem -- Guile's stock reader cannot read a Guix config at all, it
 dies with `Unknown # object: "#~"'.
 
-It is now dead code, and was removed on the stage-04 prompt's explicit
+It is now dead code, and was removed in 3a364db on explicit
 instruction (so the "do not remove code you were not told to remove" guardrail
 does not apply to it). (guix read-print) parses those reader macros natively
 AND prints them back in the same syntax.
