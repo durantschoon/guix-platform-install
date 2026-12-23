@@ -220,6 +220,35 @@ The helper additionally never writes on a refusal -- the transform runs to
 completion before write-config is called -- so the guarantee holds at both
 layers. Test 9 checks the file is byte-identical after a failed edit.
 
+How the copy gets back is the other half (apply-preferences,
+replace-config-file). It is the same procedure as edit-config-file in
+postinstall/lib.scm, written out again because this script is delivered on
+its own and does not load lib.scm:
+
+- the config must be a regular file with one hard link (a symlink is
+  resolved and its target replaced; the link stays);
+- the bytes of the temp copy are recorded before the edits; if the edits
+  leave them unchanged nothing is written, not even a backup;
+- otherwise a temp file is created beside the config (mktemp through
+  run-privileged when the config or its directory is not ours to write,
+  mkstemp! when it is), the result is copied in, and the original's mode,
+  owner and xattrs are copied onto it with cp --attributes-only
+  --preserve=mode,ownership,xattr and confirmed by stat;
+- the config is re-read; if it changed while the edits ran, the write is
+  refused and the other change is kept;
+- the temp file is renamed over the config (mv -f -T, or rename-file).
+  The old `cp temp config' truncated the config first, so an interruption
+  could leave it short.
+
+Each step's exit status is checked; a failure removes the temp file, prints
+one [ERROR] line naming the step, and leaves the config byte-identical. The
+backup, the messages and the "No changes were written" path are as before.
+
+The tests exercise the privileged path by loading this file into a module of
+their own and rebinding root? and writable-target? there, with a recording
+`sudo' on PATH; this script itself rebinds nothing. Section 11 of
+test-oracle-preferences.scm holds those cases.
+
 
 7. WHY RECONFIGURE IS OFFERED AND NEVER RUN AUTOMATICALLY
 ---------------------------------------------------------

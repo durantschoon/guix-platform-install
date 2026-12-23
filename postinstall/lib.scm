@@ -320,21 +320,207 @@
         helper-path
         #f)))
 
+;;; Writing an edited config back
+;;;
+;;; The edit runs on a private copy; the result reaches the config only by a
+;;; rename(2) of a fully written temp file that lives beside it, so the config
+;;; is at every moment either the old file or the new one, never a short one.
+
+;; Test seam.  The value is a procedure of the resolved config path that
+;; says whether the write-back must run its commands through sudo.  The
+;; default is the production rule: sudo exactly when the file or its
+;; directory is not writable by us.  Tests run as root, where access? never
+;; says "not writable", so they parameterize this to (const #t) and put a
+;; recording `sudo' first on PATH.  Nothing in this file parameterizes it.
+(define config-write-needs-sudo?
+  (make-parameter
+   (lambda (target)
+     (not (and (access? target W_OK)
+               (access? (dirname target) W_OK))))))
+
+(define (config-command sudo? . args)
+  "Run ARGS (the program, then its arguments) without a shell, through sudo
+   when SUDO?.  True when it exits 0."
+  (let ((status (apply system* (if sudo? (cons "sudo" args) args))))
+    (eqv? 0 (status:exit-val status))))
+
+(define (config-command-output sudo? . args)
+  "Standard output of ARGS (through sudo when SUDO?) without its trailing
+   newline, or #f when the command does not exit 0 or prints nothing."
+  (let* ((port (apply open-pipe* OPEN_READ (if sudo? (cons "sudo" args) args)))
+         (text (read-string port))
+         (status (close-pipe port)))
+    (and (eqv? 0 (status:exit-val status))
+         (string? text)
+         (let ((name (string-trim-right text #\newline)))
+           (and (not (string-null? name)) name)))))
+
+(define (config-bytes path)
+  "The bytes of PATH as a bytevector (empty for an empty file)."
+  (let ((bytes (call-with-input-file path
+                 (@ (ice-9 binary-ports) get-bytevector-all)
+                 #:binary #t)))
+    (if (eof-object? bytes) #vu8() bytes)))
+
+(define (private-temp-file)
+  "Create an empty file with an unpredictable name (mkstemp!, mode 0600) in
+   $TMPDIR, or /tmp when it is unset, and return its name."
+  (let ((template (string-append (or (getenv "TMPDIR") "/tmp")
+                                 "/guix-config-edit-XXXXXX")))
+    (close-port (mkstemp! template))
+    template))
+
+(define (snapshot-config target sudo?)
+  "TARGET's bytes now, or #f when they cannot be read.  Copied out through a
+   private temp file (with sudo when SUDO?, as the first copy was), so a
+   config that only root can read is handled the same way."
+  (let ((copy (private-temp-file)))
+    (dynamic-wind
+      (lambda () #t)
+      (lambda ()
+        (and (config-command sudo? "cp" "--" target copy)
+             (config-bytes copy)))
+      (lambda ()
+        (when (file-exists? copy) (delete-file copy))))))
+
+(define (config-unchanged? target metadata original sudo?)
+  "True when TARGET is still the file described by METADATA (same device and
+   inode, one link, same ctime) and still holds the bytes ORIGINAL."
+  (let ((current (catch 'system-error (lambda () (stat target)) (lambda _ #f))))
+    (and current
+         (= (stat:dev metadata) (stat:dev current))
+         (= (stat:ino metadata) (stat:ino current))
+         (= 1 (stat:nlink current))
+         (= (stat:ctime metadata) (stat:ctime current))
+         (= (stat:ctimensec metadata) (stat:ctimensec current))
+         (equal? original (snapshot-config target sudo?)))))
+
+(define (write-back-error target step detail)
+  "Print the single [ERROR] line of a failed write-back, naming STEP."
+  (err (format #f "Config write-back failed at step '~a': ~a; ~a was not changed"
+               step detail target)))
+
+(define (replace-config-file target metadata original source sudo?)
+  "Atomically replace TARGET with the contents of SOURCE.  Returns #t when
+   TARGET now holds them, #f (after one [ERROR] line) otherwise.
+
+   Steps, each checked; every command runs through sudo when SUDO?:
+     1. create TARGET.XXXXXX beside TARGET (mktemp; mkstemp! without sudo);
+     2. cp SOURCE into it;
+     3. cp --attributes-only --preserve=mode,ownership,xattr from TARGET,
+        then confirm owner, group and mode by stat;
+     4. re-read TARGET and refuse if it is not METADATA's file holding
+        ORIGINAL (a concurrent edit);
+     5. rename the temp over TARGET (mv -f -T; rename-file without sudo).
+   A failure at any step removes the temp file (rm -f through sudo when
+   SUDO?) and leaves TARGET as it was."
+  (let ((temp #f))
+    (define (fail step detail)
+      (write-back-error target step detail)
+      #f)
+    (dynamic-wind
+      (lambda () #t)
+      (lambda ()
+        (set! temp
+              (if sudo?
+                  (config-command-output #t "mktemp" "--"
+                                         (string-append target ".XXXXXX"))
+                  (catch 'system-error
+                    (lambda ()
+                      (let ((name (string-append target ".XXXXXX")))
+                        (close-port (mkstemp! name))
+                        name))
+                    (lambda _ #f))))
+        (cond
+         ((not temp)
+          (fail "create temp file" "cannot create a temp file beside the config"))
+         ((not (config-command sudo? "cp" "--" source temp))
+          (fail "copy edit" "cannot copy the edited config into the temp file"))
+         ((not (config-command sudo? "cp" "--attributes-only"
+                               "--preserve=mode,ownership,xattr"
+                               "--" target temp))
+          (fail "copy attributes" "cannot copy mode, owner or xattrs"))
+         ((let ((copied (stat temp)))
+            (not (and (= (stat:uid metadata) (stat:uid copied))
+                      (= (stat:gid metadata) (stat:gid copied))
+                      (= (stat:perms metadata) (stat:perms copied)))))
+          (fail "check attributes" "the temp file's owner or mode differs"))
+         ((not (config-unchanged? target metadata original sudo?))
+          (fail "re-read config"
+                "it changed during the edit, so the other change is kept"))
+         ((not (if sudo?
+                   (config-command #t "mv" "-f" "-T" "--" temp target)
+                   (catch 'system-error
+                     (lambda () (rename-file temp target) #t)
+                     (lambda _ #f))))
+          (fail "rename" "cannot rename the temp file over the config"))
+         (else
+          (set! temp #f)
+          #t)))
+      (lambda ()
+        (when temp
+          (if sudo?
+              (config-command #t "rm" "-f" "--" temp)
+              (when (file-exists? temp) (delete-file temp))))))))
+
+(define (edit-config-file config-file edit!)
+  "Apply EDIT! to a private copy of CONFIG-FILE and write the result back.
+
+   EDIT! receives the copy's path and returns true on success.  Returns #t
+   when CONFIG-FILE now holds the edit or already held it, #f when the edit
+   or the write-back failed; then CONFIG-FILE is byte-identical to before.
+   Throws 'copy-failed when the config cannot be copied (as before).
+
+   A symlinked config has its resolved target replaced; the link stays.  A
+   target with more than one hard link is refused, because a rename would
+   split it from its other names.  Whether commands run through sudo is
+   decided once, by (config-write-needs-sudo?), for the resolved target."
+  (unless (file-exists? config-file)
+    (err "Failed to copy config to temp file")
+    (throw 'copy-failed))
+  (let* ((target (canonicalize-path config-file))
+         (metadata (stat target)))
+    (if (not (and (eq? 'regular (stat:type metadata))
+                  (= 1 (stat:nlink metadata))))
+        (begin
+          (write-back-error target "check config"
+                            "not a regular file with exactly one hard link")
+          #f)
+        (let ((sudo? ((config-write-needs-sudo?) target))
+              (copy (private-temp-file)))
+          (dynamic-wind
+            (lambda () #t)
+            (lambda ()
+              (unless (config-command sudo? "cp" "--" target copy)
+                (err "Failed to copy config to temp file")
+                (throw 'copy-failed))
+              (let ((original (config-bytes copy)))
+                (and (edit! copy)
+                     (or (equal? original (config-bytes copy))
+                         (replace-config-file target metadata original
+                                              copy sudo?)))))
+            (lambda ()
+              (when (file-exists? copy) (delete-file copy))))))))
+
 (define* (call-guile-helper config-file subcommand extra-args #:optional (install-root #f))
   "Run guile-config-helper.scm SUBCOMMAND against CONFIG-FILE.
 
-   The edit is performed on a temp copy and only written back on success, so a
-   helper failure leaves the config untouched.
+   The edit is performed on a private temp copy (mkstemp!) and written back
+   by edit-config-file only on success: atomically, by renaming a temp file
+   beside the config, keeping its mode, owner and xattrs, and never over a
+   change someone else made meanwhile.  A helper failure leaves the config
+   untouched; an unchanged result writes nothing.
 
    extra-args: list of already-formatted argument strings appended after the
    temp file name.  Empty for subcommands that take only the config.
-   Returns #t on success, #f on failure."
+   Returns #t on success, #f on failure.
+
+   Tests force the sudo path with the config-write-needs-sudo? parameter."
   (let* ((root (or install-root
                    (getenv "INSTALL_ROOT")
                    ;; Fallback: try to detect from current directory
                    (getcwd)))
-         (guile-helper (find-guile-helper root))
-         (tmp-file (tmpnam)))
+         (guile-helper (find-guile-helper root)))
 
     (unless guile-helper
       (err (format #f "guile-config-helper.scm not found at: ~a/lib/guile-config-helper.scm"
@@ -343,33 +529,14 @@
       (err (format #f "Calculated install_root: ~a" root))
       (throw 'helper-not-found))
 
-    ;; Copy config to temp file
-    (let ((copy-cmd (if (access? config-file W_OK)
-                        (format #f "cp ~s ~s" config-file tmp-file)
-                        (format #f "sudo cp ~s ~s && sudo chown ~a ~s"
-                                config-file tmp-file
-                                (getenv "USER") tmp-file))))
-      (unless (zero? (system copy-cmd))
-        (err "Failed to copy config to temp file")
-        (throw 'copy-failed)))
-
-    (let* ((helper-cmd (format #f "guile --no-auto-compile -s ~s ~a ~s~a"
-                               guile-helper subcommand tmp-file
-                               (string-concatenate
-                                (map (lambda (a) (string-append " " a)) extra-args))))
-           (status (system helper-cmd)))
-      (if (zero? status)
-          (begin
-            ;; Copy back
-            (let ((copy-back (if (access? config-file W_OK)
-                                 (format #f "cp ~s ~s" tmp-file config-file)
-                                 (format #f "sudo cp ~s ~s" tmp-file config-file))))
-              (system copy-back))
-            (delete-file tmp-file)
-            #t)
-          (begin
-            (delete-file tmp-file)
-            #f)))))
+    (edit-config-file
+     config-file
+     (lambda (tmp-file)
+       (zero? (system (format #f "guile --no-auto-compile -s ~s ~a ~s~a"
+                              guile-helper subcommand tmp-file
+                              (string-concatenate
+                               (map (lambda (a) (string-append " " a))
+                                    extra-args)))))))))
 
 (define* (guile-add-service config-file module service #:optional (install-root #f))
   "Add service using Guile S-expression parser.

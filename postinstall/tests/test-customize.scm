@@ -2194,5 +2194,309 @@ the config path."
     (check-equal "no temporary sibling after the vanilla refusal"
                  (directory-entries dir) '("config.scm"))))
 
+;;; ---------------------------------------------------------------------------
+;;; 16. Config write-back (call-guile-helper through add-packages)
+;;;
+;;; Every case runs the real helper on a config in a private directory, with
+;;; TMPDIR pointed at a private directory too, so "nothing left behind" can
+;;; be checked exactly.  The sudo path is forced with the
+;;; config-write-needs-sudo? parameter and a recording `sudo' first on PATH:
+;;; it logs its arguments and runs them, or exits 1 when its arguments
+;;; contain WRITEBACK_SUDO_FAIL.  Nothing here runs the real sudo or touches
+;;; /etc.
+;;; ---------------------------------------------------------------------------
+
+(section "16. Config write-back (atomic, attribute-preserving, never over a concurrent edit)")
+
+(define writeback-sudo-dir (make-temp-dir))
+(define writeback-sudo-log (string-append writeback-sudo-dir "/sudo.log"))
+(write-file (string-append writeback-sudo-dir "/sudo")
+            (string-append
+             "#!/bin/sh\n"
+             "printf '%s\\n' \"$*\" >> \"$WRITEBACK_SUDO_LOG\"\n"
+             "if [ -n \"$WRITEBACK_SUDO_FAIL\" ]; then\n"
+             "  case \"$*\" in *\"$WRITEBACK_SUDO_FAIL\"*) exit 1 ;; esac\n"
+             "fi\n"
+             ;; An interrupted command whose last argument is $WRITEBACK_SUDO_INTERRUPT:
+             ;; cp has truncated its destination when it is cut off; mv
+             ;; (rename) has done nothing.
+             "if [ -n \"$WRITEBACK_SUDO_INTERRUPT\" ]; then\n"
+             "  for last in \"$@\"; do :; done\n"
+             "  if [ \"$last\" = \"$WRITEBACK_SUDO_INTERRUPT\" ]; then\n"
+             "    if [ \"$1\" = cp ]; then : > \"$last\"; fi\n"
+             "    exit 1\n"
+             "  fi\n"
+             "fi\n"
+             "exec \"$@\"\n"))
+(chmod (string-append writeback-sudo-dir "/sudo") #o755)
+
+;; A fake install root whose helper runs the real one, then appends a line
+;; to the file named by WRITEBACK_CONCURRENT: an edit made by someone else
+;; between the copy and the write-back.
+(define writeback-concurrent-root (make-temp-dir))
+(write-file (string-append writeback-concurrent-root "/lib/guile-config-helper.scm")
+            (format #f "(let ((status (apply system* \"guile\" \"--no-auto-compile\" \"-s\" ~s
+                       (cdr (command-line))))
+      (port (open-file (getenv \"WRITEBACK_CONCURRENT\") \"a\")))
+  (display \";; edited by someone else\\n\" port)
+  (close-port port)
+  (exit (status:exit-val status)))\n"
+                    (repo "lib/guile-config-helper.scm")))
+
+(define (writeback-variable name)
+  "The variable NAME in this module, or #f (the base code has no seam)."
+  (module-variable (current-module) name))
+
+(define writeback-dirs (list writeback-sudo-dir writeback-concurrent-root))
+
+(define (writeback-case setup)
+  "A fresh case: a directory holding etc/config.scm (the fixture, mode 0640,
+   owner 1234:5678) and an empty tmp/.  SETUP may rearrange the directory.
+   Returns an alist."
+  (let* ((dir (let ((d (make-temp-dir)))
+                (set! writeback-dirs (cons d writeback-dirs))
+                d))
+         (etc (string-append dir "/etc"))
+         (config (string-append etc "/config.scm"))
+         (tmp (string-append dir "/tmp")))
+    (mkdir-p etc)
+    (mkdir-p tmp)
+    (copy (repo "postinstall/tests/test-config.scm") config)
+    (chmod config #o640)
+    (chown config 1234 5678)
+    (setup dir config)
+    `((dir . ,dir) (etc . ,etc) (config . ,config) (tmp . ,tmp))))
+
+(define (global-tmp-leftovers)
+  "Names in /tmp that this code's temp files would have."
+  (filter (lambda (n) (string-prefix? "guix-config-edit-" n))
+          (directory-entries "/tmp")))
+
+(define* (run-writeback case #:key (sudo? #f) (fail #f) (interrupt #f)
+                        (subcommand "add-packages")
+                        (args (helper-expression-args %common-package-exprs))
+                        (root repository-root) (concurrent #f))
+  "Run call-guile-helper on CASE's config.  Returns (value output sudo-calls),
+   where value is 'threw when it raised and sudo-calls the stub's log lines."
+  (let ((old-path (getenv "PATH"))
+        (old-tmpdir (getenv "TMPDIR"))
+        (seam (writeback-variable 'config-write-needs-sudo?)))
+    ;; Flush our own buffered report lines before the children write theirs.
+    (force-output)
+    (when (file-exists? writeback-sudo-log) (delete-file writeback-sudo-log))
+    (setenv "PATH" (string-append writeback-sudo-dir ":" old-path))
+    (setenv "TMPDIR" (assq-ref case 'tmp))
+    (setenv "WRITEBACK_SUDO_LOG" writeback-sudo-log)
+    (if fail (setenv "WRITEBACK_SUDO_FAIL" fail) (unsetenv "WRITEBACK_SUDO_FAIL"))
+    (if interrupt (setenv "WRITEBACK_SUDO_INTERRUPT" interrupt)
+        (unsetenv "WRITEBACK_SUDO_INTERRUPT"))
+    (if concurrent (setenv "WRITEBACK_CONCURRENT" concurrent)
+        (unsetenv "WRITEBACK_CONCURRENT"))
+    (let ((result
+           (quietly
+            (lambda ()
+              (catch #t
+                (lambda ()
+                  (let ((run (lambda ()
+                               (call-guile-helper (assq-ref case 'config)
+                                                  subcommand args root))))
+                    (if (and sudo? seam)
+                        (parameterize (((variable-ref seam) (lambda (target) #t)))
+                          (run))
+                        (run))))
+                (lambda _ 'threw))))))
+      (setenv "PATH" old-path)
+      (if old-tmpdir (setenv "TMPDIR" old-tmpdir) (unsetenv "TMPDIR"))
+      (list (car result) (cdr result)
+            (if (file-exists? writeback-sudo-log)
+                (string-split (string-trim-right (file-text writeback-sudo-log))
+                              #\newline)
+                '())))))
+
+(define (has-packages-edit? path)
+  (string-contains (file-text path) "htop"))
+
+(define (check-nothing-left label case expected-etc)
+  (check-equal (string-append label ": nothing left beside the config")
+               (sort (directory-entries (assq-ref case 'etc)) string<?)
+               expected-etc)
+  (check-equal (string-append label ": nothing left in the private TMPDIR")
+               (directory-entries (assq-ref case 'tmp)) '()))
+
+;; 1. Success, unprivileged.
+(let* ((case (writeback-case (lambda (dir config) #t)))
+       (config (assq-ref case 'config))
+       (before (stat config))
+       (global-before (global-tmp-leftovers)))
+  (match (run-writeback case)
+    ((value output _)
+     (check-equal "success: returns #t" value #t)
+     (check "success: the config holds the edit" (has-packages-edit? config))
+     (let ((after (stat config)))
+       (check "success: the inode is new (renamed into place)"
+              (not (= (stat:ino before) (stat:ino after)))
+              (format #f "inode ~a both times" (stat:ino after)))
+       (check-equal "success: mode kept" (stat:perms after) #o640)
+       (check-equal "success: owner and group kept"
+                    (list (stat:uid after) (stat:gid after)) '(1234 5678)))
+     (check-nothing-left "success" case '("config.scm"))
+     (check-equal "success: no new temp files in /tmp"
+                  (global-tmp-leftovers) global-before))))
+
+;; 2. No-op: the config already holds the edit.
+(let* ((case (writeback-case (lambda (dir config) #t)))
+       (config (assq-ref case 'config)))
+  (run-writeback case)
+  (let ((bytes (file-bytes config))
+        (inode (stat:ino (stat config))))
+    (match (run-writeback case)
+      ((value _ _)
+       (check-equal "no-op: returns #t" value #t)
+       (check-equal "no-op: bytes unchanged" (file-bytes config) bytes)
+       (check-equal "no-op: inode unchanged" (stat:ino (stat config)) inode)
+       (check-nothing-left "no-op" case '("config.scm"))))))
+
+;; 3. Write-back failure: each privileged step made to fail in turn.
+(for-each
+ (match-lambda
+   ((fail step)
+    (let* ((case (writeback-case (lambda (dir config) #t)))
+           (config (assq-ref case 'config))
+           (bytes (file-bytes config))
+           (inode (stat:ino (stat config)))
+           (label (string-append "write-back failure (" fail ")")))
+      (match (run-writeback case #:sudo? #t #:fail fail)
+        ((value output _)
+         (check-equal (string-append label ": returns #f") value #f)
+         (check-equal (string-append label ": bytes unchanged")
+                      (file-bytes config) bytes)
+         (check-equal (string-append label ": inode unchanged")
+                      (stat:ino (stat config)) inode)
+         (check (string-append label ": one [ERROR] line names the step")
+                (and (= 1 (length (filter (lambda (l) (string-contains l "[ERROR]"))
+                                          (string-split output #\newline))))
+                     (string-contains output (string-append "step '" step "'")))
+                output)
+         (check-nothing-left label case '("config.scm")))))))
+ '(("mktemp" "create temp file")
+   ("--attributes-only" "copy attributes")
+   ("mv -f" "rename")))
+
+;; 3b. The command that writes the config itself is interrupted.
+(let* ((case (writeback-case (lambda (dir config) #t)))
+       (config (assq-ref case 'config))
+       (bytes (file-bytes config)))
+  (match (run-writeback case #:sudo? #t #:interrupt config)
+    ((value output _)
+     (check-equal "interrupted write onto the config: returns #f" value #f)
+     (check-equal "interrupted write onto the config: bytes unchanged (not truncated)"
+                  (file-bytes config) bytes)
+     (check "interrupted write onto the config: [ERROR] line"
+            (string-contains output "[ERROR]") output)
+     (check-nothing-left "interrupted write onto the config" case '("config.scm")))))
+
+;; 4. Concurrent edit, unprivileged and through sudo.
+(for-each
+ (lambda (sudo?)
+   (let* ((case (writeback-case (lambda (dir config) #t)))
+          (config (assq-ref case 'config))
+          (label (if sudo? "concurrent edit (sudo)" "concurrent edit")))
+     (match (run-writeback case #:sudo? sudo? #:root writeback-concurrent-root
+                           #:concurrent config)
+       ((value output _)
+        (check-equal (string-append label ": refused (#f)") value #f)
+        (check-equal (string-append label ": the other edit is kept byte for byte")
+                     (file-text config)
+                     (string-append (file-text (repo "postinstall/tests/test-config.scm"))
+                                    ";; edited by someone else\n"))
+        (check (string-append label ": [ERROR] names the re-read step")
+               (string-contains output "step 're-read config'") output)
+        (check-nothing-left label case '("config.scm"))))))
+ '(#f #t))
+
+;; 5. Symlinked config: the link stays, its target takes the edit.
+(let* ((case (writeback-case
+              (lambda (dir config)
+                (mkdir-p (string-append dir "/real"))
+                (rename-file config (string-append dir "/real/config.scm"))
+                (symlink "../real/config.scm" config))))
+       (config (assq-ref case 'config))
+       (real (string-append (assq-ref case 'dir) "/real/config.scm")))
+  (match (run-writeback case)
+    ((value _ _)
+     (check-equal "symlink: returns #t" value #t)
+     (check-equal "symlink: the link is still a link"
+                  (stat:type (lstat config)) 'symlink)
+     (check-equal "symlink: the link still points where it did"
+                  (readlink config) "../real/config.scm")
+     (check "symlink: the target holds the edit" (has-packages-edit? real))
+     (check-equal "symlink: nothing left beside the target"
+                  (directory-entries (string-append (assq-ref case 'dir) "/real"))
+                  '("config.scm")))))
+
+;; 6. Hard-linked config: refused.
+(let* ((case (writeback-case
+              (lambda (dir config)
+                (link config (string-append dir "/etc/other-name.scm")))))
+       (config (assq-ref case 'config))
+       (bytes (file-bytes config))
+       (inode (stat:ino (stat config))))
+  (match (run-writeback case)
+    ((value output _)
+     (check-equal "hard link: refused (#f)" value #f)
+     (check-equal "hard link: bytes unchanged" (file-bytes config) bytes)
+     (check-equal "hard link: inode unchanged" (stat:ino (stat config)) inode)
+     (check "hard link: [ERROR] line" (string-contains output "[ERROR]") output)
+     (check-nothing-left "hard link" case '("config.scm" "other-name.scm")))))
+
+;; 7. Privileged path: every step through the stub, in order.
+(let* ((case (writeback-case (lambda (dir config) #t)))
+       (config (assq-ref case 'config))
+       (before (stat config)))
+  (match (run-writeback case #:sudo? #t)
+    ((value _ calls)
+     (check-equal "sudo path: returns #t" value #t)
+     (check "sudo path: the config holds the edit" (has-packages-edit? config))
+     (let ((after (stat config)))
+       (check "sudo path: the inode is new"
+              (not (= (stat:ino before) (stat:ino after))))
+       (check-equal "sudo path: mode, owner and group kept"
+                    (list (stat:perms after) (stat:uid after) (stat:gid after))
+                    '(#o640 1234 5678)))
+     (check-equal "sudo path: the privileged steps, in order"
+                  (map (lambda (line)
+                         (let ((words (string-split line #\space)))
+                           (if (and (string=? (car words) "cp")
+                                    (string=? (cadr words) "--attributes-only"))
+                               "cp --attributes-only"
+                               (car words))))
+                       calls)
+                  '("cp" "mktemp" "cp" "cp --attributes-only" "cp" "mv"))
+     (check "sudo path: the rename is mv -f -T onto the config"
+            (and (pair? calls)
+                 (string-prefix? "mv -f -T -- " (last calls))
+                 (string-suffix? (string-append " " config) (last calls)))
+            (format #f "~s" calls))
+     (check-nothing-left "sudo path" case '("config.scm")))))
+
+;; 8. Helper failure: unchanged behaviour.  The helper refuses a config
+;; with no operating-system form, and exits 1.
+(let* ((case (writeback-case
+              (lambda (dir config)
+                (write-file config
+                            ";; no operating-system here\n(use-modules (gnu))\n"))))
+       (config (assq-ref case 'config))
+       (bytes (file-bytes config))
+       (inode (stat:ino (stat config))))
+  (match (run-writeback case)
+    ((value _ _)
+     (check-equal "helper failure: returns #f" value #f)
+     (check-equal "helper failure: bytes unchanged" (file-bytes config) bytes)
+     (check-equal "helper failure: inode unchanged" (stat:ino (stat config)) inode)
+     (check-nothing-left "helper failure" case '("config.scm")))))
+
+;; The section's directories are removed; nothing outside them was created.
+(for-each (lambda (dir) (system* "rm" "-rf" "--" dir)) writeback-dirs)
+
 (format #t "\n~a checks, ~a failed\n" *checks* *failures*)
 (exit (if (zero? *failures*) 0 1))

@@ -145,6 +145,62 @@ kept as is; the config tests compare against the bash results.
   menus (as before), "N" for raspberry-pi, whose bash asked [y/N].
 
 
+Config write-back (call-guile-helper, edit-config-file, replace-config-file)
+---------------------------------------------------------------------------
+
+Every menu option that edits config.scm (SSH, desktop, packages, firmware,
+console font) goes through call-guile-helper.  The helper edits a private
+copy; edit-config-file is how that copy gets back, and it is the part that
+has to be careful, because the file is /etc/config.scm and the next `guix
+system reconfigure' reads it.
+
+Order of steps (each command through sudo when the config or its directory
+is not writable by us, decided once for the resolved path):
+
+1. Refuse a target that is not a regular file with exactly one hard link.
+   A rename gives the config a new inode, so the other names of a hard link
+   would keep the old contents without anyone noticing.  A symlink is
+   resolved first (canonicalize-path) and its target is replaced; the link
+   itself stays.
+2. Copy the config into a private file from mkstemp! in $TMPDIR (default
+   /tmp), and record those bytes as the original.  tmpnam was used before;
+   Guile deprecates it, and its name in /tmp can be guessed and raced.  With
+   sudo the copy is `sudo cp' into the file mkstemp! already created, so it
+   stays ours and mode 0600; no chown is needed.
+3. Run the helper on the copy.  On failure: remove the copy, return #f.
+4. If the copy's bytes equal the original, write nothing and return #t.
+5. Create a temp file beside the config (mktemp TARGET.XXXXXX through sudo,
+   mkstemp! without), cp the result into it, and copy the original's mode,
+   owner and xattrs onto it with cp --attributes-only
+   --preserve=mode,ownership,xattr; then confirm owner, group and mode by
+   stat, so a silently ignored preservation is still caught.
+6. Re-read the config (device, inode, link count, ctime, and the bytes,
+   copied out the same way as in step 2).  If anything differs, someone
+   else edited it meanwhile: refuse, and keep their edit.
+7. Rename the temp over the config: `mv -f -T' through sudo, rename-file
+   without.  rename(2) within one directory is atomic, so the config is
+   always the old file or the new one; the previous `cp TMP CONFIG'
+   truncated the config first and could leave it short on Ctrl-C, a dropped
+   ssh session or a full disk.
+
+Every step's exit status is checked.  On a failure the temp file is removed
+(with sudo when it was created with sudo), one [ERROR] line names the step,
+and #f is returned with the config byte-identical.  Before, the result of the
+copy back was ignored and #t returned, so a refused sudo printed "[OK] ...
+added" over an unchanged config.
+
+Test seam: config-write-needs-sudo? is a parameter holding the sudo
+decision.  Its default is the production rule above and nothing in the
+product parameterizes it.  The tests run as root, where access? never says
+"not writable", so they parameterize it to always true and put a recording
+`sudo' first on PATH.
+
+Omission: the window between the re-read in step 6 and the rename in step 7
+is not closed.  Closing it needs a lock every editor of config.scm honours,
+and there is none; the check narrows the window from the whole edit to two
+commands.
+
+
 Channels (channels-scm-text, channel-urls-from-environment, add-nonguix-info)
 -----------------------------------------------------------------------------
 

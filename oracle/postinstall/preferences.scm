@@ -401,37 +401,191 @@
                          (string-split (string-trim-right (cdr result)) #\newline))
                #f))))
 
+;;; ----------------------------------------------------------------------------
+;;; Writing the edited copy back
+;;; ----------------------------------------------------------------------------
+;;;
+;;; The same guarantees as edit-config-file in postinstall/lib.scm, written
+;;; out again here because this script is delivered on its own and must not
+;;; load lib.scm: the config is replaced by renaming a fully written temp file
+;;; that lives beside it (so it is never left half-written), with the
+;;; original's mode, owner and xattrs, and never over a change made by someone
+;;; else while the edits ran.
+;;;
+;;; Test seam: privileged commands go through run-privileged (and
+;;; run-privileged-output, which mirrors it), and the decision to use them is
+;;; write-back-privileged?, built on writable-target?.  The tests load this
+;;; file into a module of their own and rebind root? and writable-target?
+;;; there, with a recording `sudo' first on PATH.  This file rebinds nothing.
+
+(define (run-privileged-output . args)
+  "Like run-privileged, but returns the command's standard output without
+   its trailing newline, or #f when it does not exit 0 or prints nothing.
+   Used only for mktemp, whose output is the name it created."
+  (let* ((port (apply open-pipe* OPEN_READ (if (root?) args (cons "sudo" args))))
+         (text (get-string-all port))
+         (status (close-pipe port)))
+    (and (eqv? 0 (status:exit-val status))
+         (string? text)
+         (let ((name (string-trim-right text #\newline)))
+           (and (not (string-null? name)) name)))))
+
+(define (write-back-privileged? target)
+  "Must the write-back of TARGET run as root?  Yes unless both the file and
+   its directory are ours to write, since the temp file is created there."
+  (not (and (writable-target? target)
+            (access? (dirname target) W_OK))))
+
+(define (run-for-write-back privileged? . args)
+  "Run ARGS through run-privileged when PRIVILEGED?, directly otherwise."
+  (apply (if privileged? run-privileged run-command) args))
+
+(define (file-bytes path)
+  "The bytes of PATH as a bytevector (empty for an empty file)."
+  (let ((bytes (call-with-input-file path
+                 (@ (ice-9 binary-ports) get-bytevector-all)
+                 #:binary #t)))
+    (if (eof-object? bytes) #vu8() bytes)))
+
+(define (config-bytes-now target)
+  "TARGET's bytes now, or #f.  Read directly when it is readable to us; when
+   it is not, copied out by root into a temp file, as make-temp-copy does."
+  (if (access? target R_OK)
+      (catch 'system-error (lambda () (file-bytes target)) (lambda _ #f))
+      (let* ((template (string-copy "/tmp/guix-preferences-XXXXXX"))
+             (port (mkstemp! template)))
+        (close-port port)
+        (dynamic-wind
+          (lambda () #t)
+          (lambda ()
+            (and (zero? (run-privileged "cp" target template))
+                 (file-bytes template)))
+          (lambda ()
+            (when (file-exists? template) (delete-file template)))))))
+
+(define (config-unchanged? target metadata original)
+  "True when TARGET is still the file METADATA describes (device, inode, one
+   link, ctime) and still holds the bytes ORIGINAL."
+  (let ((current (catch 'system-error (lambda () (stat target)) (lambda _ #f))))
+    (and current
+         (= (stat:dev metadata) (stat:dev current))
+         (= (stat:ino metadata) (stat:ino current))
+         (= 1 (stat:nlink current))
+         (= (stat:ctime metadata) (stat:ctime current))
+         (= (stat:ctimensec metadata) (stat:ctimensec current))
+         (equal? original (config-bytes-now target)))))
+
+(define (replace-config-file config-file target metadata original source)
+  "Atomically replace TARGET (CONFIG-FILE resolved) with SOURCE's contents.
+   Returns #t when done; otherwise prints one [ERROR] line naming the step,
+   removes the temp file and returns #f with TARGET unchanged.
+
+   Steps, each checked, as root when write-back-privileged?:
+     1. create TARGET.XXXXXX beside TARGET (mktemp; mkstemp! when ours);
+     2. cp SOURCE into it;
+     3. cp --attributes-only --preserve=mode,ownership,xattr from TARGET,
+        then confirm owner, group and mode by stat;
+     4. re-read TARGET; refuse if it changed since the copy was taken;
+     5. mv -f -T the temp over TARGET (rename-file when ours)."
+  (let ((privileged? (write-back-privileged? target))
+        (temp #f))
+    (define (fail step detail)
+      (oops (string-append "Failed to write " config-file " at step '" step
+                           "': " detail "; it was not changed"))
+      #f)
+    (dynamic-wind
+      (lambda () #t)
+      (lambda ()
+        (set! temp
+              (if privileged?
+                  (run-privileged-output "mktemp" "--"
+                                         (string-append target ".XXXXXX"))
+                  (catch 'system-error
+                    (lambda ()
+                      (let ((name (string-append target ".XXXXXX")))
+                        (close-port (mkstemp! name))
+                        name))
+                    (lambda _ #f))))
+        (cond
+         ((not temp)
+          (fail "create temp file" "cannot create a temp file beside it"))
+         ((not (zero? (run-for-write-back privileged? "cp" "--" source temp)))
+          (fail "copy edit" "cannot copy the edited configuration into the temp file"))
+         ((not (zero? (run-for-write-back privileged? "cp" "--attributes-only"
+                                          "--preserve=mode,ownership,xattr"
+                                          "--" target temp)))
+          (fail "copy attributes" "cannot copy its mode, owner or xattrs"))
+         ((let ((copied (stat temp)))
+            (not (and (= (stat:uid metadata) (stat:uid copied))
+                      (= (stat:gid metadata) (stat:gid copied))
+                      (= (stat:perms metadata) (stat:perms copied)))))
+          (fail "check attributes" "the temp file's owner or mode differs"))
+         ((not (config-unchanged? target metadata original))
+          (fail "re-read config"
+                "it changed while the edits ran, so that change is kept"))
+         ((not (if privileged?
+                   (zero? (run-privileged "mv" "-f" "-T" "--" temp target))
+                   (catch 'system-error
+                     (lambda () (rename-file temp target) #t)
+                     (lambda _ #f))))
+          (fail "rename" "cannot rename the temp file over it"))
+         (else
+          (set! temp #f)
+          #t)))
+      (lambda ()
+        (when temp
+          (if privileged?
+              (run-privileged "rm" "-f" "--" temp)
+              (when (file-exists? temp) (delete-file temp))))))))
+
 (define (apply-preferences helper config-file user-name
                            host-name timezone shell)
   "Apply every requested change to a temp copy; write back only if all of them
-   worked.  Returns #t if the configuration was updated."
-  (let ((temp (make-temp-copy config-file)))
-    (define (cleanup!)
-      (when (file-exists? temp) (delete-file temp)))
-    (let ((all-ok?
-           (and (apply-edit helper temp
-                            (list "set-host-name" temp host-name)
-                            (string-append "Host name -> " host-name))
-                (apply-edit helper temp
-                            (list "set-timezone" temp timezone)
-                            (string-append "Timezone -> " timezone))
-                (apply-edit helper temp
-                            (list "set-login-shell" temp user-name shell)
-                            (string-append "Login shell -> " shell)))))
-      (cond
-       ((not all-ok?)
-        (cleanup!)
-        (oops "No changes were written; your configuration is untouched.")
-        #f)
-       (else
-        (backup-config config-file)
-        (if (zero? (run-for-target config-file "cp" temp config-file))
-            (begin (cleanup!)
-                   (ok (string-append "Wrote " config-file))
-                   #t)
-            (begin (cleanup!)
-                   (oops (string-append "Failed to write " config-file))
-                   #f)))))))
+   worked, and then only by replace-config-file (atomic, attributes kept,
+   refused if the config changed meanwhile).  Returns #t if the configuration
+   was updated or already held these values.  A config with more than one
+   hard link is refused before anything is copied."
+  (let* ((target (canonicalize-path config-file))
+         (metadata (stat target)))
+    (if (not (and (eq? 'regular (stat:type metadata))
+                  (= 1 (stat:nlink metadata))))
+        (begin
+          (oops (string-append config-file " is not a regular file with exactly"
+                               " one hard link; refusing to replace it."))
+          (oops "No changes were written; your configuration is untouched.")
+          #f)
+        (let* ((temp (make-temp-copy config-file))
+               (original (file-bytes temp)))
+          (define (cleanup!)
+            (when (file-exists? temp) (delete-file temp)))
+          (let ((all-ok?
+                 (and (apply-edit helper temp
+                                  (list "set-host-name" temp host-name)
+                                  (string-append "Host name -> " host-name))
+                      (apply-edit helper temp
+                                  (list "set-timezone" temp timezone)
+                                  (string-append "Timezone -> " timezone))
+                      (apply-edit helper temp
+                                  (list "set-login-shell" temp user-name shell)
+                                  (string-append "Login shell -> " shell)))))
+            (cond
+             ((not all-ok?)
+              (cleanup!)
+              (oops "No changes were written; your configuration is untouched.")
+              #f)
+             ((equal? original (file-bytes temp))
+              (cleanup!)
+              (ok (string-append config-file " already holds these values;"
+                                 " nothing to write"))
+              #t)
+             (else
+              (backup-config config-file)
+              (let ((written? (replace-config-file config-file target metadata
+                                                   original temp)))
+                (cleanup!)
+                (when written?
+                  (ok (string-append "Wrote " config-file)))
+                written?))))))))
 
 ;;; ============================================================================
 ;;; The reconfigure OFFER

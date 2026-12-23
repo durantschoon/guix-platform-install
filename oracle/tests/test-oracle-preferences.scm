@@ -620,6 +620,345 @@
            (string-contains text "reconfigure"))))
 
 ;;; ---------------------------------------------------------------------------
+;;; 11. Writing the configuration back (apply-preferences)
+;;;
+;;; preferences.scm is loaded into a module of its own (its final
+;;; (main (command-line)) skipped), and apply-preferences runs the real helper
+;;; on a fixture in a private directory.  For the privileged path the test
+;;; rebinds root? and writable-target? in that module only, and puts a
+;;; recording `sudo' first on PATH: it logs its arguments and runs them, or
+;;; exits 1 when its arguments contain PREFS_SUDO_FAIL.  Nothing here runs the
+;;; real sudo or touches /etc.
+;;; ---------------------------------------------------------------------------
+
+(section "11. Writing the configuration back")
+
+(define prefs-module (load-helper-bindings preferences-file))
+(define apply-preferences (module-ref prefs-module 'apply-preferences))
+(define prefs-root? (module-ref prefs-module 'root?))
+(define prefs-writable-target? (module-ref prefs-module 'writable-target?))
+
+(define (fresh-directory)
+  (mkdtemp (string-copy "/tmp/oracle-preferences-writeback-XXXXXX")))
+
+(define (file-bytes path)
+  (call-with-input-file path
+    (@ (ice-9 binary-ports) get-bytevector-all) #:binary #t))
+
+(define (entries dir)
+  (sort (filter (lambda (n) (not (member n '("." ".."))))
+                (or ((@ (ice-9 ftw) scandir) dir) '()))
+        string<?))
+
+(define (remove-tree path)
+  (if (and (not (eq? 'symlink (stat:type (lstat path))))
+           (eq? 'directory (stat:type (stat path))))
+      (begin (for-each (lambda (n) (remove-tree (string-append path "/" n)))
+                       (entries path))
+             (rmdir path))
+      (delete-file path)))
+
+(define prefs-sudo-dir (fresh-directory))
+(define prefs-sudo-log (string-append prefs-sudo-dir "/sudo.log"))
+(write-text (string-append prefs-sudo-dir "/sudo")
+            (string-append
+             "#!/bin/sh\n"
+             "printf '%s\\n' \"$*\" >> \"$PREFS_SUDO_LOG\"\n"
+             "if [ -n \"$PREFS_SUDO_FAIL\" ]; then\n"
+             "  case \"$*\" in *\"$PREFS_SUDO_FAIL\"*) exit 1 ;; esac\n"
+             "fi\n"
+             ;; An interrupted command whose last argument is $PREFS_SUDO_INTERRUPT:
+             ;; cp has truncated its destination when it is cut off; mv
+             ;; (rename) has done nothing.
+             "if [ -n \"$PREFS_SUDO_INTERRUPT\" ]; then\n"
+             "  for last in \"$@\"; do :; done\n"
+             "  if [ \"$last\" = \"$PREFS_SUDO_INTERRUPT\" ]; then\n"
+             "    if [ \"$1\" = cp ]; then : > \"$last\"; fi\n"
+             "    exit 1\n"
+             "  fi\n"
+             "fi\n"
+             "exec \"$@\"\n"))
+(chmod (string-append prefs-sudo-dir "/sudo") #o755)
+
+;; A wrapper helper that runs the real one and then appends a line to the
+;; file named by PREFS_CONCURRENT: someone else's edit made while the
+;; preferences were being applied.
+(define prefs-concurrent-helper (string-append prefs-sudo-dir "/concurrent-helper.scm"))
+(write-text prefs-concurrent-helper
+            (format #f "(let ((status (apply system* \"guile\" \"--no-auto-compile\" \"-s\" ~s
+                       (cdr (command-line))))
+      (port (open-file (getenv \"PREFS_CONCURRENT\") \"a\")))
+  (display \";; edited by someone else\\n\" port)
+  (close-port port)
+  (exit (status:exit-val status)))\n"
+                    helper-file))
+
+(define prefs-fixture-text
+  (string-append ";; preferences write-back fixture\n"
+                 (string-join (map (lambda (form) (format #f "~s" form))
+                                   %fixture-config)
+                              "\n")
+                 "\n"))
+
+(define (prefs-case setup)
+  "A directory with etc/config.scm (mode 0640, owner 1234:5678); SETUP may
+   rearrange it.  Returns (DIR ETC CONFIG)."
+  (let* ((dir (fresh-directory))
+         (etc (string-append dir "/etc"))
+         (config (string-append etc "/config.scm")))
+    (mkdir etc)
+    (write-text config prefs-fixture-text)
+    (chmod config #o640)
+    (chown config 1234 5678)
+    (setup dir config)
+    (list dir etc config)))
+
+(define (temp-copies)
+  "The preference temp copies in /tmp."
+  (filter (lambda (n) (string-prefix? "guix-preferences-" n)) (entries "/tmp")))
+
+(define* (run-apply config #:key (host "new-host") (sudo? #f) (fail #f) (interrupt #f)
+                    (helper helper-file) (concurrent #f))
+  "apply-preferences on CONFIG.  Returns (VALUE OUTPUT SUDO-CALLS)."
+  (let ((old-path (getenv "PATH")))
+    ;; Flush our own buffered report lines before the children write theirs.
+    (force-output)
+    (when (file-exists? prefs-sudo-log) (delete-file prefs-sudo-log))
+    (setenv "PATH" (string-append prefs-sudo-dir ":" old-path))
+    (setenv "PREFS_SUDO_LOG" prefs-sudo-log)
+    (if fail (setenv "PREFS_SUDO_FAIL" fail) (unsetenv "PREFS_SUDO_FAIL"))
+    (if interrupt (setenv "PREFS_SUDO_INTERRUPT" interrupt)
+        (unsetenv "PREFS_SUDO_INTERRUPT"))
+    (if concurrent (setenv "PREFS_CONCURRENT" concurrent) (unsetenv "PREFS_CONCURRENT"))
+    (when sudo?
+      (module-set! prefs-module 'root? (lambda () #f))
+      (module-set! prefs-module 'writable-target? (lambda (path) #f)))
+    (let* ((value #f)
+           (output (with-output-to-string
+                     (lambda ()
+                       (set! value
+                             (catch #t
+                               (lambda ()
+                                 (apply-preferences helper config "guix"
+                                                    host "America/New_York" "bash"))
+                               (lambda _ 'threw)))))))
+      (module-set! prefs-module 'root? prefs-root?)
+      (module-set! prefs-module 'writable-target? prefs-writable-target?)
+      (setenv "PATH" old-path)
+      (list value output
+            (if (file-exists? prefs-sudo-log)
+                (string-split (string-trim-right (read-text prefs-sudo-log)) #\newline)
+                '())))))
+
+(define (holds-host? config host)
+  (let ((text (read-text config)))
+    (string-contains text (format #f "(host-name ~s)" host))))
+
+(define* (no-temp-beside label etc expected #:optional tmp-before)
+  (check (string-append label ": no temp file beside the config")
+         (equal? (filter (lambda (n) (not (string-contains n ".BAK-")))
+                         (entries etc))
+                 expected)
+         (format #f "~s" (entries etc)))
+  (when tmp-before
+    (check (string-append label ": no temp copy left in /tmp")
+           (equal? (temp-copies) tmp-before))))
+
+(define prefs-cleanup '())
+(define (track! case) (set! prefs-cleanup (cons (car case) prefs-cleanup)) case)
+
+;; 1. Success.
+(let* ((case (track! (prefs-case (lambda (dir config) #t))))
+       (etc (cadr case)) (config (caddr case))
+       (inode (stat:ino (stat config)))
+       (tmp-before (temp-copies)))
+  (match (run-apply config)
+    ((value output _)
+     (check "write-back success: returns #t" (eq? value #t) output)
+     (check "write-back success: the config holds the edit"
+            (holds-host? config "new-host"))
+     (let ((after (stat config)))
+       (check "write-back success: the inode is new (renamed into place)"
+              (not (= inode (stat:ino after))))
+       (check "write-back success: mode, owner and group kept"
+              (equal? (list (stat:perms after) (stat:uid after) (stat:gid after))
+                      '(#o640 1234 5678))
+              (format #f "~o ~a ~a" (stat:perms after) (stat:uid after)
+                      (stat:gid after))))
+     (check "write-back success: the backup was taken"
+            (any (lambda (n) (string-contains n ".BAK-")) (entries etc)))
+     (no-temp-beside "write-back success" etc '("config.scm"))
+     (check "write-back success: no temp copy left in /tmp"
+            (equal? (temp-copies) tmp-before)))))
+
+;; 2. No-op.
+(let* ((case (track! (prefs-case (lambda (dir config) #t))))
+       (etc (cadr case)) (config (caddr case))
+       (bytes (file-bytes config))
+       (inode (stat:ino (stat config))))
+  (match (run-apply config #:host "guix-oracle")
+    ((value output _)
+     (check "write-back no-op: returns #t" (eq? value #t) output)
+     (check "write-back no-op: bytes unchanged" (equal? bytes (file-bytes config)))
+     (check "write-back no-op: inode unchanged" (= inode (stat:ino (stat config))))
+     (check "write-back no-op: nothing written, not even a backup"
+            (equal? (entries etc) '("config.scm"))
+            (format #f "~s" (entries etc))))))
+
+;; 3. Write-back failure, each privileged step in turn.
+(for-each
+ (match-lambda
+   ((fail step)
+    (let* ((case (track! (prefs-case (lambda (dir config) #t))))
+           (etc (cadr case)) (config (caddr case))
+           (bytes (file-bytes config))
+           (inode (stat:ino (stat config)))
+           (label (string-append "write-back failure (" fail ")"))
+           (tmp-before (temp-copies)))
+      (match (run-apply config #:sudo? #t #:fail fail)
+        ((value output _)
+         (check (string-append label ": returns #f") (eq? value #f) output)
+         (check (string-append label ": bytes unchanged")
+                (equal? bytes (file-bytes config)))
+         (check (string-append label ": inode unchanged")
+                (= inode (stat:ino (stat config))))
+         (check (string-append label ": [ERROR] names the step")
+                (string-contains output (string-append "step '" step "'"))
+                output)
+         (no-temp-beside label etc '("config.scm") tmp-before))))))
+ '(("mktemp" "create temp file")
+   ("--attributes-only" "copy attributes")
+   ("mv -f" "rename")))
+
+;; 3b. The command that writes the config itself is interrupted.
+(let* ((case (track! (prefs-case (lambda (dir config) #t))))
+       (etc (cadr case)) (config (caddr case))
+       (bytes (file-bytes config))
+       (tmp-before (temp-copies)))
+  (match (run-apply config #:sudo? #t #:interrupt (canonicalize-path config))
+    ((value output _)
+     (check "interrupted write onto the config: returns #f" (eq? value #f) output)
+     (check "interrupted write onto the config: bytes unchanged (not truncated)"
+            (equal? bytes (file-bytes config)))
+     (check "interrupted write onto the config: [ERROR] line"
+            (string-contains output "[ERROR]") output)
+     (no-temp-beside "interrupted write onto the config" etc '("config.scm")
+                     tmp-before))))
+
+;; 4. Concurrent edit.
+(for-each
+ (lambda (sudo?)
+   (let* ((case (track! (prefs-case (lambda (dir config) #t))))
+          (etc (cadr case)) (config (caddr case))
+          (label (if sudo? "concurrent edit (sudo)" "concurrent edit"))
+          (tmp-before (temp-copies)))
+     (match (run-apply config #:sudo? sudo? #:helper prefs-concurrent-helper
+                       #:concurrent config)
+       ((value output _)
+        (check (string-append label ": refused (#f)") (eq? value #f) output)
+        (check (string-append label ": the other edit is kept byte for byte")
+               (equal? (read-text config)
+                       (string-append prefs-fixture-text
+                                      ";; edited by someone else\n"
+                                      ";; edited by someone else\n"
+                                      ";; edited by someone else\n"))
+               (read-text config))
+        (check (string-append label ": [ERROR] names the re-read step")
+               (string-contains output "step 're-read config'") output)
+        (no-temp-beside label etc '("config.scm") tmp-before)))))
+ '(#f #t))
+
+;; 5. Symlinked config.
+(let* ((case (track! (prefs-case
+                      (lambda (dir config)
+                        (mkdir (string-append dir "/real"))
+                        (rename-file config (string-append dir "/real/config.scm"))
+                        (symlink "../real/config.scm" config)))))
+       (dir (car case)) (config (caddr case))
+       (real (string-append dir "/real/config.scm")))
+  (match (run-apply config)
+    ((value output _)
+     (check "write-back symlink: returns #t" (eq? value #t) output)
+     (check "write-back symlink: the link is still a link"
+            (eq? 'symlink (stat:type (lstat config))))
+     (check "write-back symlink: the link still points where it did"
+            (equal? (readlink config) "../real/config.scm"))
+     (check "write-back symlink: the target holds the edit"
+            (holds-host? real "new-host"))
+     (check "write-back symlink: nothing left beside the target"
+            (equal? (entries (string-append dir "/real")) '("config.scm"))))))
+
+;; 6. Hard-linked config.
+(let* ((case (track! (prefs-case
+                      (lambda (dir config)
+                        (link config (string-append dir "/etc/other-name.scm"))))))
+       (etc (cadr case)) (config (caddr case))
+       (bytes (file-bytes config))
+       (inode (stat:ino (stat config))))
+  (match (run-apply config)
+    ((value output _)
+     (check "write-back hard link: refused (#f)" (eq? value #f) output)
+     (check "write-back hard link: bytes unchanged" (equal? bytes (file-bytes config)))
+     (check "write-back hard link: inode unchanged" (= inode (stat:ino (stat config))))
+     (check "write-back hard link: [ERROR] line" (string-contains output "[ERROR]"))
+     (check "write-back hard link: nothing written beside it"
+            (equal? (entries etc) '("config.scm" "other-name.scm"))
+            (format #f "~s" (entries etc))))))
+
+;; 7. Privileged path.
+(let* ((case (track! (prefs-case (lambda (dir config) #t))))
+       (etc (cadr case)) (config (caddr case))
+       (inode (stat:ino (stat config))))
+  (match (run-apply config #:sudo? #t)
+    ((value output calls)
+     (check "write-back sudo path: returns #t" (eq? value #t) output)
+     (check "write-back sudo path: the config holds the edit"
+            (holds-host? config "new-host"))
+     (let ((after (stat config)))
+       (check "write-back sudo path: the inode is new" (not (= inode (stat:ino after))))
+       (check "write-back sudo path: mode, owner and group kept"
+              (equal? (list (stat:perms after) (stat:uid after) (stat:gid after))
+                      '(#o640 1234 5678))))
+     (check "write-back sudo path: the privileged steps, in order"
+            (equal? (map (lambda (line)
+                           (let ((words (string-split line #\space)))
+                             (if (and (string=? (car words) "cp")
+                                      (string=? (cadr words) "--attributes-only"))
+                                 "cp --attributes-only"
+                                 (car words))))
+                         calls)
+                    '("cp" "mktemp" "cp" "cp --attributes-only" "mv"))
+            (format #f "~s" calls))
+     (check "write-back sudo path: the rename is mv -f -T onto the config"
+            (and (pair? calls)
+                 (string-prefix? "mv -f -T -- " (last calls))
+                 (string-suffix? (string-append " " config) (last calls)))
+            (format #f "~s" calls))
+     (no-temp-beside "write-back sudo path" etc '("config.scm")))))
+
+;; 8. Helper failure.
+(let* ((case (track! (prefs-case (lambda (dir config) #t))))
+       (etc (cadr case)) (config (caddr case))
+       (bytes (file-bytes config))
+       (inode (stat:ino (stat config)))
+       (tmp-before (temp-copies)))
+  (match (run-apply config #:host "not a valid host name!")
+    ((value output _)
+     (check "write-back helper failure: returns #f" (eq? value #f) output)
+     (check "write-back helper failure: bytes unchanged"
+            (equal? bytes (file-bytes config)))
+     (check "write-back helper failure: inode unchanged"
+            (= inode (stat:ino (stat config))))
+     (check "write-back helper failure: says nothing was written"
+            (string-contains output "No changes were written"))
+     (check "write-back helper failure: nothing beside the config, no temp copy"
+            (and (equal? (entries etc) '("config.scm"))
+                 (equal? (temp-copies) tmp-before))
+            (format #f "~s" (entries etc))))))
+
+(for-each remove-tree (cons prefs-sudo-dir prefs-cleanup))
+
+;;; ---------------------------------------------------------------------------
 ;;; Cleanup and summary
 ;;; ---------------------------------------------------------------------------
 
