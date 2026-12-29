@@ -201,6 +201,81 @@ and there is none; the check narrows the window from the whole edit to two
 commands.
 
 
+Which Guix runs the helper (helper-runner, decide-helper-runner)
+----------------------------------------------------------------
+
+The helper edits through (guix read-print), and that module is only as good
+as the Guix it comes from.  Plain `guile' gets it from whatever is on its load
+path, which need not be the Guix the user runs.  Measured with the Ubuntu
+noble distribution Guix 1.4.0: under plain guile its reader stops at the
+first #~; under `guix repl' it reads #~ but drops the comments inside every
+G-expression (21 of 144 comment lines of the August oracle-image.scm) and
+reports "[OK] Configuration updated".  So the helper has a `probe' (exit 0:
+fine, 3: this Guix cannot read the config) and call-guile-helper asks it,
+once per run, before anything is copied:
+
+  1. `guix' on PATH and `guix repl -- HELPER probe' exits 0:
+       guix repl -- HELPER SUBCOMMAND COPY ARGS...
+     (the user's own Guix, including one updated by `guix pull').
+  2. `guix' on PATH, probe nonzero: one [WARN] line saying why (3: cannot read
+     G-expressions; anything else: the exit code, e.g. a missing
+     (guix read-print)), what fetching the pinned Guix costs, then
+     "Fetch and use the pinned Guix? [y/N]" on (menu-input-port).  On yes:
+       guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER probe
+     with its output shown (the first fetch takes minutes), then the edits
+     the same way.  On no, or when that probe fails: [ERROR] and the
+     `guix pull' advice, #f, config untouched.
+  3. no `guix': plain `guile --no-auto-compile -s HELPER ...' when its probe
+     passes, else one [ERROR] saying Guix is needed.
+
+The offer in step 2 is OFF: %offer-provided-guix? is #f.  Measured on
+Ubuntu noble with the distribution Guix 1.4.0, `guix time-machine' spent
+about 36 minutes cloning and 21 authenticating the pin and then could not
+build it (compute-guix-derivation: "spawn: unbound variable"), so for the
+first-timer the offer cost an hour and could not succeed.  While the
+constant is #f a failed probe goes straight to user-guix-refusal: one
+[ERROR] with the reason (as above), then "Install a current Guix (see the
+Guix manual's Installation page, https://guix.gnu.org/manual/en/html_node/
+Installation.html), or try updating this one with `guix pull', then run
+this again."  It does not promise that `guix pull' works, because from 1.4.0
+it may hit the same build failure.  No question, no time-machine, no fetch.
+The pinned-runner code and lib/guix-channels.scm stay: a prebuilt provided
+Guix (a pack) is planned to use the same pin, and tests set the constant to
+#t so the path stays tested.
+
+The decision (including a refusal) is cached in %helper-runner, so the
+question is asked at most once in a run that makes several edits.  The user
+probe's own output goes to /dev/null (with-output-to-file and
+with-error-to-file around system*, which hands the child those fds), so the
+user sees one reason line rather than the helper's text and then ours.
+
+Arguments: callers pass each extra argument written with ~s, the shape the
+old `system' string relied on the shell to unquote.  call-guile-helper now
+reads each back (decode-helper-arg) and passes the list to system*: no
+shell, so a $, a backtick or a space in an argument arrives as written.  An
+argument that is not exactly one string datum is refused with an [ERROR]
+before anything runs; guessing would edit the config with something other
+than what the caller meant.  The callers (framework, framework-dual,
+raspberry-pi, add-packages, guile-add-service) are unchanged.
+
+Behaviour where the user's Guix can read the config is the same as before:
+the same helper, the same messages, the same edits; only the program that
+loads the helper changed from `guile' to `guix repl'.
+
+Test seams: current-menu-input for the question (as for every menu prompt);
+`guix' and `guile' are looked up on PATH, so tests put recording stubs first
+on it; forget-helper-runner! clears the cache between cases.  Nothing in the
+product calls forget-helper-runner!.
+
+Omissions:
+- The pinned Guix is not fetched ahead of time or in the background: it is
+  the user's network and disk, and they are asked first.
+- No `sh -c': the shipped-files scan in test-customize forbids it here, and
+  /dev/null file ports do the one thing it would have done.
+- The decision is per run, not stored on disk: a later run asks again,
+  because the user may have run `guix pull' meanwhile.
+
+
 Channels (channels-scm-text, channel-urls-from-environment, add-nonguix-info)
 -----------------------------------------------------------------------------
 

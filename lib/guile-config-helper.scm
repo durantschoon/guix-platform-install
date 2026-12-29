@@ -53,6 +53,63 @@
 ;;; a field.
 (define blank? (module-ref %read-print 'blank?))
 
+;;; --- Can this Guix read the config? ---------------------------------------
+;;;
+;;; Resolving (guix read-print) is not enough.  Measured with the distribution
+;;; Guix 1.4.0 on Ubuntu noble: under plain `guile' its reader stops at the
+;;; first `#~' ("Unknown # object"); under `guix repl' it reads `#~' but drops
+;;; every comment INSIDE a G-expression on the way back out, and the edit
+;;; still reports success.  So the probe reads a small sample with #~, #$ and
+;;; a comment inside the G-expression, prints it back, and requires all three
+;;; to survive.  Exit code 3 (and only this) means "this Guix cannot do it";
+;;; callers use it to offer a Guix that can (lib/guix-channels.scm).
+(define %probe-exit-code 3)
+
+(define %probe-sample
+  (string-append
+   ";; probe: a comment before the form\n"
+   "(operating-system\n"
+   "  (services\n"
+   "   (list #~(begin\n"
+   "             ;; probe: a comment inside the gexp\n"
+   "             #$probe-value))))\n"))
+
+(define (probe-round-trip)
+  "%probe-sample read with read-with-comments and printed back, or #f when
+   reading or printing it raises."
+  (catch #t
+    (lambda ()
+      (call-with-output-string
+        (lambda (out)
+          (call-with-input-string %probe-sample
+            (lambda (in)
+              (let loop ()
+                (let ((item (read-with-comments in)))
+                  (unless (eof-object? item)
+                    (pretty-print-with-comments out item)
+                    (loop)))))))))
+    (lambda _ #f)))
+
+(define (can-read-config-gexps?)
+  "Does this Guix's (guix read-print) keep #~, #$ and the comments inside a
+   G-expression through a read and a print?"
+  (let ((text (probe-round-trip)))
+    (and text
+         (string-contains text "#~(begin")
+         (string-contains text "#$probe-value")
+         (string-contains text ";; probe: a comment inside the gexp")
+         (string-contains text ";; probe: a comment before the form")
+         #t)))
+
+(unless (can-read-config-gexps?)
+  (display
+   (string-append
+    "[ERROR] This Guix cannot read G-expressions (#~) in a configuration; it\n"
+    "        would fail, or drop the comments inside them.  Nothing was\n"
+    "        changed.  Update it with `guix pull' and try again.\n")
+   (current-error-port))
+  (exit %probe-exit-code))
+
 (define (code? item)
   "Is ITEM a real S-expression rather than a comment or blank line?"
   (not (blank? item)))
@@ -735,7 +792,24 @@
       (display (string-append "[ERROR] " message "\n") (current-error-port))
       (exit 1))))
 
+(define (host-name-label? name)
+  "Is NAME one RFC 1123 label: 1 to 63 ASCII letters, digits and hyphens,
+   not starting or ending with a hyphen?  The same rule as valid-host-name?
+   in oracle/postinstall/preferences.scm."
+  (and (string? name)
+       (<= 1 (string-length name) 63)
+       (not (string-prefix? "-" name))
+       (not (string-suffix? "-" name))
+       (string-every (lambda (c)
+                       (or (char<=? #\a c #\z) (char<=? #\A c #\Z)
+                           (char<=? #\0 c #\9) (char=? c #\-)))
+                     name)))
+
 (define (cmd-set-host-name config-file host-name)
+  (unless (host-name-label? host-name)
+    (display (string-append "[ERROR] not a valid host name: " host-name "\n")
+             (current-error-port))
+    (exit 1))
   (guarded (lambda ()
              (run-config-edit config-file
                               (lambda (exprs)
@@ -807,6 +881,10 @@
     ((_ "add-service" config-file module-name service-expr)
      (cmd-add-service config-file module-name service-expr))
 
+    ;; Only the startup check above; reaching here means it passed.
+    ((_ "probe")
+     (exit 0))
+
     ((_ "check-service" config-file service-type)
      (cmd-check-service config-file service-type))
 
@@ -842,6 +920,7 @@
 
     (_
      (display "Usage:\n")
+     (display "  guile-config-helper.scm probe\n")
      (display "  guile-config-helper.scm add-service CONFIG-FILE MODULE SERVICE-EXPR\n")
      (display "  guile-config-helper.scm check-service CONFIG-FILE SERVICE-TYPE\n")
      (display "  guile-config-helper.scm add-gips-service CONFIG-FILE [CONFIG-EXPR]\n")

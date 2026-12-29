@@ -6,8 +6,10 @@
 ;;;
 ;;; Guile per the language policy.  Modelled on test-oracle-image.scm, but with
 ;;; one important difference: these tests are FULLY OFFLINE.  No `guix system`,
-;;; no `guix repl`, no network, and -- most importantly -- no contact with the
-;;; real /etc/config.scm.  Every config in here is a fixture written into a
+;;; no `guix time-machine`, no network, and -- most importantly -- no contact
+;;; with the real /etc/config.scm.  (Section 11 runs the helper the way
+;;; preferences.scm does, so with guix on PATH that is an offline `guix repl`;
+;;; section 12 replaces guix with a recording stub.)  Every config in here is a fixture written into a
 ;;; temporary directory, because a test suite that edits the machine it runs on
 ;;; is not a test suite.
 ;;;
@@ -957,6 +959,306 @@
             (format #f "~s" (entries etc))))))
 
 (for-each remove-tree (cons prefs-sudo-dir prefs-cleanup))
+
+;;; ---------------------------------------------------------------------------
+;;; 12. Which Guix runs the helper (apply-preferences)
+;;;
+;;; A recording stub `guix' goes first on PATH: it logs its arguments,
+;;; answers `repl -- HELPER probe' with $PREFS_USER_PROBE and `time-machine
+;;; -C FILE -- repl -- HELPER probe' with $PREFS_PINNED_PROBE, and runs every
+;;; other helper call with the real guile.  It never runs the real `guix
+;;; time-machine'; nothing here fetches anything.  The question reads the
+;;; module's prompt-port parameter; forget-helper-runner! clears the cached
+;;; decision before and after each case.
+;;; ---------------------------------------------------------------------------
+
+(section "12. Which Guix runs the helper")
+
+(define prefs-forget-runner! (module-ref prefs-module 'forget-helper-runner!))
+(define prefs-prompt-port (module-ref prefs-module 'prompt-port))
+
+(define runner-real-guile
+  (let ((dir (find (lambda (d) (file-exists? (string-append d "/guile")))
+                   (parse-path (getenv "PATH")))))
+    (string-append dir "/guile")))
+(define runner-stub-dir (fresh-directory))
+(define runner-noguix-dir (fresh-directory))
+(define runner-guix-log (string-append runner-stub-dir "/guix.log"))
+(define runner-guile-log (string-append runner-noguix-dir "/guile.log"))
+(write-text (string-append runner-stub-dir "/guix")
+            (string-append
+             "#!/bin/sh\n"
+             "printf '%s\\n' \"$*\" >> \"$PREFS_GUIX_LOG\"\n"
+             "case \"$1\" in\n"
+             "  repl)\n"
+             "    [ \"$2\" = -- ] || exit 98\n"
+             "    shift 2\n"
+             "    if [ \"$2\" = probe ]; then exit \"$PREFS_USER_PROBE\"; fi\n"
+             "    exec \"$PREFS_REAL_GUILE\" --no-auto-compile -s \"$@\" ;;\n"
+             "  time-machine)\n"
+             "    [ \"$2\" = -C ] && [ \"$4\" = -- ] && [ \"$5\" = repl ] && [ \"$6\" = -- ] || exit 98\n"
+             "    shift 6\n"
+             "    if [ \"$2\" = probe ]; then exit \"$PREFS_PINNED_PROBE\"; fi\n"
+             "    exec \"$PREFS_REAL_GUILE\" --no-auto-compile -s \"$@\" ;;\n"
+             "esac\n"
+             "exit 99\n"))
+(chmod (string-append runner-stub-dir "/guix") #o755)
+(write-text (string-append runner-noguix-dir "/guile")
+            (string-append
+             "#!/bin/sh\n"
+             "printf '%s\\n' \"$*\" >> \"$PREFS_GUILE_LOG\"\n"
+             "exec \"$PREFS_REAL_GUILE\" \"$@\"\n"))
+(chmod (string-append runner-noguix-dir "/guile") #o755)
+
+(define runner-path-without-guix
+  (string-join
+   (cons runner-noguix-dir
+         (remove (lambda (d) (file-exists? (string-append d "/guix")))
+                 (parse-path (getenv "PATH"))))
+   ":"))
+
+(define runner-channels
+  (canonicalize-path (string-append repository-root "/lib/guix-channels.scm")))
+(define pinned-question "Fetch and use the pinned Guix?")
+(define runner-cleanup (list runner-stub-dir runner-noguix-dir))
+
+(define (log-lines path)
+  (if (file-exists? path)
+      (string-split (string-trim-right (read-text path)) #\newline)
+      '()))
+
+(define (occurrences needle text)
+  (let loop ((start 0) (n 0))
+    (let ((i (string-contains text needle start)))
+      (if i (loop (+ i (string-length needle)) (+ n 1)) n))))
+
+(define prefs-offer-default (module-ref prefs-module '%offer-provided-guix?))
+
+(define* (run-runner config #:key (user-probe 0) (pinned-probe 0) (answers "")
+                     (guix? #t) (host "new-host") (offer? #f))
+  "apply-preferences on CONFIG with the stubs.  OFFER? forces
+   %offer-provided-guix? to #t in the script's module for the run (the seam
+   for the dormant pinned-Guix path).  Returns
+   (VALUE OUTPUT GUIX-CALLS GUILE-CALLS)."
+  (let ((old-path (getenv "PATH")))
+    (when offer? (module-set! prefs-module '%offer-provided-guix? #t))
+    (force-output)
+    (for-each (lambda (f) (when (file-exists? f) (delete-file f)))
+              (list runner-guix-log runner-guile-log))
+    (setenv "PATH" (if guix?
+                       (string-append runner-stub-dir ":" old-path)
+                       runner-path-without-guix))
+    (setenv "PREFS_GUIX_LOG" runner-guix-log)
+    (setenv "PREFS_GUILE_LOG" runner-guile-log)
+    (setenv "PREFS_REAL_GUILE" runner-real-guile)
+    (setenv "PREFS_USER_PROBE" (number->string user-probe))
+    (setenv "PREFS_PINNED_PROBE" (number->string pinned-probe))
+    (prefs-forget-runner!)
+    (let* ((value #f)
+           (output (with-output-to-string
+                     (lambda ()
+                       (set! value
+                             (catch #t
+                               (lambda ()
+                                 (parameterize ((prefs-prompt-port
+                                                 (open-input-string answers)))
+                                   (apply-preferences helper-file config "guix"
+                                                      host "Europe/Berlin" "zsh")))
+                               (lambda _ 'threw)))))))
+      (prefs-forget-runner!)
+      (module-set! prefs-module '%offer-provided-guix? prefs-offer-default)
+      (setenv "PATH" old-path)
+      (list value output (log-lines runner-guix-log) (log-lines runner-guile-log)))))
+
+(define (runner-case)
+  (let ((case (prefs-case (lambda (dir config) #t))))
+    (set! runner-cleanup (cons (car case) runner-cleanup))
+    case))
+
+(define (first-words line n)
+  (string-join (list-head (string-split line #\space) n) " "))
+
+(define user-probe-call (string-append "repl -- " helper-file " probe"))
+(define pinned-prefix (string-append "time-machine -C " runner-channels
+                                     " -- repl -- " helper-file))
+
+(define (classify-call line)
+  (cond ((string=? line user-probe-call) 'user-probe)
+        ((string-prefix? (string-append "repl -- " helper-file " ") line) 'user-edit)
+        ((string=? line (string-append pinned-prefix " probe")) 'pinned-probe)
+        ((string-prefix? (string-append pinned-prefix " ") line) 'pinned-edit)
+        (else line)))
+
+;; The default: the offer is off.  A failed probe (3, or any other code) is
+;; refused before anything is copied: no question, no time-machine.
+(check "offer of the pinned Guix: off by default (%offer-provided-guix? is #f)"
+       (eq? prefs-offer-default #f))
+(for-each
+ (match-lambda
+   ((probe reason)
+    (let* ((case (runner-case)) (etc (cadr case)) (config (caddr case))
+           (bytes (file-bytes config))
+           (tmp-before (temp-copies))
+           (label (format #f "runner, offer off, probe ~a" probe)))
+      (match (run-runner config #:user-probe probe #:answers "y\ny\ny\n")
+        ((value output guix-calls guile-calls)
+         (check (string-append label ": returns #f") (eq? value #f) output)
+         (check (string-append label ": the config is byte-identical")
+                (equal? bytes (file-bytes config)))
+         (check (string-append label ": no question asked")
+                (not (string-contains output pinned-question)) output)
+         (check (string-append label ": one probe, no time-machine, no edit")
+                (equal? guix-calls (list user-probe-call))
+                (format #f "~s" guix-calls))
+         (check (string-append label ": [ERROR] with the reason")
+                (string-contains output (string-append "[ERROR]\x1b[0m " reason))
+                output)
+         (check (string-append label ": points to the Installation page and to guix pull")
+                (and (string-contains output
+                                      "https://guix.gnu.org/manual/en/html_node/Installation.html")
+                     (string-contains output "guix pull")
+                     (string-contains output "No changes were written"))
+                output)
+         (check (string-append label ": never mentions the pinned Guix or a fetch")
+                (not (or (string-contains output "pinned")
+                         (string-contains output "time-machine")
+                         (string-contains output "Fetching")))
+                output)
+         (check (string-append label ": nothing written, not even a backup")
+                (equal? (entries etc) '("config.scm"))
+                (format #f "~s" (entries etc)))
+         (check (string-append label ": no temp copy left in /tmp")
+                (equal? (temp-copies) tmp-before)))))))
+ '((3 "Your Guix cannot read G-expressions (#~)")
+   (1 "Your Guix could not run the config helper (exit 1;")))
+
+;; The cases below marked "offer forced on" set %offer-provided-guix? to #t
+;; for their run, so the dormant pinned-Guix path stays tested.
+
+;; (a) The user's Guix passes the probe.
+(let* ((case (runner-case)) (etc (cadr case)) (config (caddr case)))
+  (match (run-runner config)
+    ((value output guix-calls guile-calls)
+     (check "runner (a) user's Guix: returns #t" (eq? value #t) output)
+     (check "runner (a) user's Guix: the config holds the edit"
+            (holds-host? config "new-host"))
+     (check "runner (a) user's Guix: probe, then three edits through guix repl --"
+            (equal? (map classify-call guix-calls)
+                    '(user-probe user-edit user-edit user-edit))
+            (format #f "~s" guix-calls))
+     (check "runner (a) user's Guix: the edits are set-host-name, set-timezone, set-login-shell"
+            (and (pair? guix-calls)
+                 (equal? (map (lambda (l) (list-ref (string-split l #\space) 3))
+                              (cdr guix-calls))
+                         '("set-host-name" "set-timezone" "set-login-shell")))
+            (format #f "~s" guix-calls))
+     (check "runner (a) user's Guix: no question asked"
+            (not (string-contains output pinned-question)) output))))
+
+;; (b) Probe 3, yes: time-machine -C with the channel file, then the edits.
+(let* ((case (runner-case)) (etc (cadr case)) (config (caddr case))
+       (tmp-before (temp-copies)))
+  (match (run-runner config #:user-probe 3 #:answers "y\n" #:offer? #t)
+    ((value output guix-calls guile-calls)
+     (check "runner (b) offer forced on, pinned Guix, yes: returns #t" (eq? value #t) output)
+     (check "runner (b) offer forced on, pinned Guix, yes: the config holds the edit"
+            (holds-host? config "new-host"))
+     (check "runner (b) offer forced on, pinned Guix, yes: user probe, pinned probe, then the edits"
+            (equal? (map classify-call guix-calls)
+                    '(user-probe pinned-probe pinned-edit pinned-edit pinned-edit))
+            (format #f "~s" guix-calls))
+     (check "runner (b) offer forced on, pinned Guix, yes: says why, and that the first fetch is slow"
+            (and (string-contains output "cannot read G-expressions (#~)")
+                 (string-contains output "several minutes")
+                 (string-contains output "network access"))
+            output)
+     (no-temp-beside "runner (b) offer forced on" etc '("config.scm") tmp-before))))
+
+;; (c) Probe 3, no (or Enter): #f, byte-identical, the advice, nothing left.
+(for-each
+ (match-lambda
+   ((label answers)
+    (let* ((case (runner-case)) (etc (cadr case)) (config (caddr case))
+           (bytes (file-bytes config))
+           (tmp-before (temp-copies)))
+      (match (run-runner config #:user-probe 3 #:answers answers #:offer? #t)
+        ((value output guix-calls guile-calls)
+         (check (string-append label ": returns #f") (eq? value #f) output)
+         (check (string-append label ": the config is byte-identical")
+                (equal? bytes (file-bytes config)))
+         (check (string-append label ": prints the guix pull advice and says nothing was written")
+                (and (string-contains output "guix pull")
+                     (string-contains output "No changes were written"))
+                output)
+         (check (string-append label ": no time-machine, no edit")
+                (equal? guix-calls (list user-probe-call))
+                (format #f "~s" guix-calls))
+         (check (string-append label ": nothing written, not even a backup")
+                (equal? (entries etc) '("config.scm"))
+                (format #f "~s" (entries etc)))
+         (check (string-append label ": no temp copy left in /tmp")
+                (equal? (temp-copies) tmp-before)))))))
+ '(("runner (c) offer forced on, pinned Guix, no" "n\n")
+   ("runner (c) offer forced on, pinned Guix, Enter (default no)" "\n")))
+
+;; Yes, but the pinned Guix's probe fails.
+(let* ((case (runner-case)) (etc (cadr case)) (config (caddr case))
+       (bytes (file-bytes config)))
+  (match (run-runner config #:user-probe 3 #:pinned-probe 1 #:answers "y\n"
+                     #:offer? #t)
+    ((value output guix-calls guile-calls)
+     (check "runner offer forced on, pinned probe fails: returns #f" (eq? value #f) output)
+     (check "runner offer forced on, pinned probe fails: the config is byte-identical"
+            (equal? bytes (file-bytes config)))
+     (check "runner offer forced on, pinned probe fails: [ERROR] and the guix pull advice"
+            (and (string-contains output "could not be fetched")
+                 (string-contains output "guix pull"))
+            output)
+     (check "runner offer forced on, pinned probe fails: nothing written beside the config"
+            (equal? (entries etc) '("config.scm"))))))
+
+;; Probe exit 1 (as for a missing (guix read-print)): offered, reason says so.
+(let* ((case (runner-case)) (config (caddr case)))
+  (match (run-runner config #:user-probe 1 #:answers "n\n" #:offer? #t)
+    ((value output guix-calls guile-calls)
+     (check "runner offer forced on, probe exit 1: returns #f" (eq? value #f) output)
+     (check "runner offer forced on, probe exit 1: offered the pinned Guix"
+            (string-contains output pinned-question) output)
+     (check "runner offer forced on, probe exit 1: the reason names the exit code, not #~"
+            (and (string-contains output "could not run the config helper (exit 1;")
+                 (not (string-contains output "cannot read G-expressions (#~) in a configuration without")))
+            output))))
+
+;; (d) No guix on PATH: plain guile, after its probe.
+(let* ((case (runner-case)) (config (caddr case)))
+  (match (run-runner config #:guix? #f)
+    ((value output guix-calls guile-calls)
+     (check "runner (d) no guix: returns #t" (eq? value #t) output)
+     (check "runner (d) no guix: the config holds the edit"
+            (holds-host? config "new-host"))
+     (check "runner (d) no guix: the stub guix was not run" (null? guix-calls))
+     (check "runner (d) no guix: plain guile, probe then three edits"
+            (equal? (map (lambda (l) (first-words l 4)) guile-calls)
+                    (list (string-append "--no-auto-compile -s " helper-file " probe")
+                          (string-append "--no-auto-compile -s " helper-file " set-host-name")
+                          (string-append "--no-auto-compile -s " helper-file " set-timezone")
+                          (string-append "--no-auto-compile -s " helper-file " set-login-shell")))
+            (format #f "~s" guile-calls)))))
+
+;; (e) Three edits in one run, the question asked once.
+(let* ((case (runner-case)) (config (caddr case)))
+  (match (run-runner config #:user-probe 3 #:answers "y\ny\ny\n" #:offer? #t)
+    ((value output guix-calls guile-calls)
+     (check "runner (e) offer forced on, three edits: returns #t" (eq? value #t) output)
+     (check "runner (e) offer forced on, three edits: asked once"
+            (= 1 (occurrences pinned-question output))
+            output)
+     (check "runner (e) offer forced on, three edits: one pinned probe for three edits"
+            (equal? (map classify-call guix-calls)
+                    '(user-probe pinned-probe pinned-edit pinned-edit pinned-edit))))))
+
+(for-each remove-tree runner-cleanup)
+
 
 ;;; ---------------------------------------------------------------------------
 ;;; Cleanup and summary

@@ -317,6 +317,101 @@
          (string-contains (cdr result) "add-firmware CONFIG-FILE MODULE PACKAGE")))
 
 ;;; ---------------------------------------------------------------------------
+;;; probe: can this Guix read the config?
+;;;
+;;; The helper reads a sample with #~, #$ and a comment inside the
+;;; G-expression at startup and exits 3 when they do not survive.  The
+;;; failing Guix is a stub (guix read-print) put first on the load path in a
+;;; private directory: its read-with-comments is Guile's plain `read', which
+;;; stops at #~ exactly as the distribution Guix 1.4.0 does under plain guile.
+;;; ---------------------------------------------------------------------------
+
+(section "probe")
+
+(define (file-bytes path)
+  (call-with-input-file path
+    (@ (ice-9 binary-ports) get-bytevector-all) #:binary #t))
+
+(define probe-stub-dir (string-append work-dir "/stub-load-path"))
+(mkdir probe-stub-dir)
+(mkdir (string-append probe-stub-dir "/guix"))
+(call-with-output-file (string-append probe-stub-dir "/guix/read-print.scm")
+  (lambda (port)
+    (display "(define-module (guix read-print)
+  #:export (read-with-comments pretty-print-with-comments comment? blank?))
+;; A reader that cannot read #~: Guile's own, without the gexp extension.
+(define (read-with-comments port) (read port))
+(define (pretty-print-with-comments port obj) (write obj port) (newline port))
+(define (comment? obj) #f)
+(define (blank? obj) #f)
+" port)))
+
+(define (run-helper-with-stub . args)
+  "Run the helper with the stub (guix read-print) first on the load path."
+  (let* ((port (apply open-pipe* OPEN_READ
+                      "sh" "-c" "exec \"$@\" 2>&1" "sh"
+                      "guile" "-L" probe-stub-dir "--no-auto-compile" "-s"
+                      helper-file args))
+         (output (get-string-all port))
+         (status (close-pipe port)))
+    (cons (status:exit-val status) output)))
+
+(define probe-error-line
+  "[ERROR] This Guix cannot read G-expressions (#~) in a configuration;")
+
+(let ((result (run-helper "probe")))
+  (check-equal "probe: exits 0 with this Guix" (car result) 0)
+  (check-equal "probe: prints nothing when it passes" (cdr result) ""))
+
+(let ((result (run-helper-with-stub "probe")))
+  (check-equal "probe with a reader that rejects #~: exits 3" (car result) 3)
+  (check "probe with a reader that rejects #~: prints the [ERROR] line"
+         (string-contains (cdr result) probe-error-line)
+         (cdr result)))
+
+(let* ((path (fixture "(operating-system\n  (host-name \"old-host\"))\n"))
+       (bytes (file-bytes path))
+       (result (run-helper-with-stub "set-host-name" path "new-host")))
+  (check-equal "edit with a reader that rejects #~: exits 3" (car result) 3)
+  (check "edit with a reader that rejects #~: prints the [ERROR] line"
+         (string-contains (cdr result) probe-error-line)
+         (cdr result))
+  (check "edit with a reader that rejects #~: the target keeps its exact bytes"
+         (equal? bytes (file-bytes path))))
+
+;; set-host-name refuses what preferences.scm's valid-host-name? refuses.
+(let* ((path (fixture "(operating-system\n  (host-name \"old-host\"))\n"))
+       (result (run-helper "set-host-name" path "new-host")))
+  (check-equal "set-host-name: a valid name is accepted (exit 0)" (car result) 0)
+  (check-equal "set-host-name: a valid name is written"
+               (os-fields (find-os (read-forms path)) 'host-name) '("new-host")))
+
+(for-each
+ (lambda (bad)
+   (let* ((path (fixture "(operating-system\n  (host-name \"old-host\"))\n"))
+          (bytes (file-bytes path))
+          (result (run-helper "set-host-name" path bad))
+          (label (format #f "set-host-name ~s" bad)))
+     (check-equal (string-append label ": refused (exit 1)") (car result) 1)
+     (check (string-append label ": [ERROR] line")
+            (string-contains (cdr result) "[ERROR] not a valid host name")
+            (cdr result))
+     (check (string-append label ": the target keeps its exact bytes")
+            (equal? bytes (file-bytes path)))))
+ '("not a valid host name!" "-leading-hyphen" "trailing-hyphen-" ""))
+
+(let ((long (make-string 64 #\a))
+      (path (fixture "(operating-system\n  (host-name \"old-host\"))\n")))
+  (check-equal "set-host-name: 64 characters refused (exit 1)"
+               (car (run-helper "set-host-name" path long)) 1)
+  (check-equal "set-host-name: 63 characters accepted (exit 0)"
+               (car (run-helper "set-host-name" path (make-string 63 #\a))) 0))
+
+(delete-file (string-append probe-stub-dir "/guix/read-print.scm"))
+(rmdir (string-append probe-stub-dir "/guix"))
+(rmdir probe-stub-dir)
+
+;;; ---------------------------------------------------------------------------
 ;;; Cleanup and summary
 ;;; ---------------------------------------------------------------------------
 

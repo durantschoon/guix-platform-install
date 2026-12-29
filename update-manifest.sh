@@ -77,6 +77,12 @@ if [ -f lib/guile-config-helper.scm ]; then
     echo "$hash  lib/guile-config-helper.scm" >> "$MANIFEST_FILE"
 fi
 
+# Pinned Guix the config helper runs with when the user's cannot read the config
+if [ -f lib/guix-channels.scm ]; then
+    hash=$(shasum -a 256 lib/guix-channels.scm | awk '{print $1}')
+    echo "$hash  lib/guix-channels.scm" >> "$MANIFEST_FILE"
+fi
+
 # Bootstrap postinstall script
 if [ -f lib/bootstrap-postinstall.scm ]; then
     hash=$(shasum -a 256 lib/bootstrap-postinstall.scm | awk '{print $1}')

@@ -1160,6 +1160,7 @@ func layoutPaths(platform string) []string {
 		"postinstall/recipes/add/doom/emacs.scm",
 		"postinstall/recipes/add/vanilla/emacs.scm",
 		"lib/guile-config-helper.scm",
+		"lib/guix-channels.scm",
 	}
 }
 

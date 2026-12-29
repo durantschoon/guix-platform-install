@@ -502,6 +502,156 @@
             (lambda ()
               (when (file-exists? copy) (delete-file copy))))))))
 
+;;; Which Guix runs the helper
+;;;
+;;; The helper edits through (guix read-print), and what that module can do
+;;; depends on the Guix it comes from: an old one cannot read #~, or drops the
+;;; comments inside it.  So the runner is chosen once per run, by asking the
+;;; helper's own `probe' (exit 0: fine, exit 3: this Guix cannot read the
+;;; config), in this order:
+;;;   1. the user's Guix:     guix repl -- HELPER ARGS...
+;;;   2. the pinned Guix, after a yes on the terminal (only while
+;;;      %offer-provided-guix? is true; it is #f, so this is refused):
+;;;        guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
+;;;   3. no guix on PATH:      guile --no-auto-compile -s HELPER ARGS...
+;;;      (only when its probe passes).
+;;; oracle/postinstall/preferences.scm carries a copy of this logic, because
+;;; it is delivered on its own and must not load this file.  Keep the two in
+;;; step: same order, same commands, same messages.
+;;;
+;;; Test seams: the question reads (menu-input-port), so tests parameterize
+;;; current-menu-input; `guix' and `guile' are found on PATH, so tests put
+;;; recording stubs first on it; forget-helper-runner! clears the cached
+;;; decision between cases; tests set! %offer-provided-guix? to reach step 2.
+;;; Nothing in this file calls forget-helper-runner! or changes the constant.
+
+(define %helper-probe-cannot-read 3)
+
+;; Whether a failed probe offers the pinned Guix (step 2 below).  Off: from
+;; the distribution Guix 1.4.0, `guix time-machine' spends about an hour
+;; fetching and authenticating the pin and then cannot build it
+;; (compute-guix-derivation fails with "spawn: unbound variable").  While it
+;; is #f a failed probe goes straight to user-guix-refusal: no question, no
+;; time-machine, no fetch.  The pinned-runner code stays for when a provided
+;; Guix that such a machine can run exists.  Tests set it to #t to exercise
+;; that path; nothing in this file changes it.
+(define %offer-provided-guix? #f)
+
+;; 'undecided, or the decision: a list (the runner's program and arguments,
+;; to which HELPER ARGS... are appended) or #f (no usable Guix; refused).
+(define %helper-runner 'undecided)
+
+(define (forget-helper-runner!)
+  "Clear the cached runner decision (tests only)."
+  (set! %helper-runner 'undecided))
+
+(define (program-on-path name)
+  "The first executable NAME in $PATH, or #f."
+  (find (lambda (path) (and (file-exists? path) (access? path X_OK)))
+        (map (lambda (dir) (string-append dir "/" name))
+             (parse-path (or (getenv "PATH") "")))))
+
+(define (helper-command-status . args)
+  "Run ARGS (program, then arguments, no shell) with stdout and stderr sent
+   to /dev/null; return its exit code (#f when a signal killed it).  system*
+   gives the child the fds of the current file ports, so the probe's own
+   [ERROR] text does not reach the terminal ahead of the one-line reason."
+  (with-output-to-file "/dev/null"
+    (lambda ()
+      (with-error-to-file "/dev/null"
+        (lambda ()
+          (status:exit-val (apply system* args)))))))
+
+(define (pinned-guix-advice)
+  (info "Update your Guix with `guix pull' and run this again, or answer yes")
+  (info "when asked to use the pinned Guix."))
+
+(define (user-guix-reason probe-status)
+  "One line: why the user's Guix cannot edit the config, by PROBE-STATUS."
+  (if (eqv? probe-status %helper-probe-cannot-read)
+      "Your Guix cannot read G-expressions (#~) in a configuration without losing comments, so it cannot edit this one."
+      (format #f "Your Guix could not run the config helper (exit ~a; (guix read-print) may be missing), so it cannot edit this one."
+              probe-status)))
+
+(define (user-guix-refusal probe-status)
+  "The refusal while %offer-provided-guix? is #f: the reason, then what to
+   do.  Returns #f.  It does not promise that `guix pull' works: from the
+   distribution Guix 1.4.0 it may not."
+  (err (user-guix-reason probe-status))
+  (info "Install a current Guix (see the Guix manual's Installation page,")
+  (info "https://guix.gnu.org/manual/en/html_node/Installation.html), or try")
+  (info "updating this one with `guix pull', then run this again.")
+  #f)
+
+(define (pinned-guix-runner helper probe-status)
+  "Offer the pinned Guix after the user's Guix failed its probe with
+   PROBE-STATUS.  The runner list, or #f after the advice."
+  (let* ((beside (string-append (dirname helper) "/guix-channels.scm"))
+         (channels (if (file-exists? beside) (canonicalize-path beside) beside)))
+    (warn (user-guix-reason probe-status))
+    (cond
+     ((not (file-exists? channels))
+      (err (format #f "Not editing the configuration: ~a is missing, so the pinned Guix is not available."
+                   channels))
+      (pinned-guix-advice)
+      #f)
+     (else
+      (info (format #f "The edit can run with the Guix this script is tested with, pinned in ~a," channels))
+      (info "through `guix time-machine'. The first time, that Guix is fetched: it can take")
+      (info "several minutes and needs network access and some disk space.")
+      (if (not (ask-yes "Fetch and use the pinned Guix?" "N"))
+          (begin
+            (err "Not editing the configuration: it needs a Guix that can read G-expressions (#~).")
+            (pinned-guix-advice)
+            #f)
+          (let ((runner (list "guix" "time-machine" "-C" channels "--" "repl" "--")))
+            (info "Fetching the pinned Guix with guix time-machine...")
+            (force-output)
+            (let ((status (status:exit-val
+                           (apply system* (append runner (list helper "probe"))))))
+              (if (eqv? 0 status)
+                  runner
+                  (begin
+                    (err (format #f "The pinned Guix could not be fetched or cannot read the configuration (exit ~a)."
+                                 status))
+                    (pinned-guix-advice)
+                    #f)))))))))
+
+(define (decide-helper-runner helper)
+  "Choose the runner for HELPER (see above).  A list, or #f after an [ERROR]."
+  (cond
+   ((program-on-path "guix")
+    (let ((status (helper-command-status "guix" "repl" "--" helper "probe")))
+      (if (eqv? 0 status)
+          (list "guix" "repl" "--")
+          (if %offer-provided-guix?
+              (pinned-guix-runner helper status)
+              (user-guix-refusal status)))))
+   ((eqv? 0 (helper-command-status "guile" "--no-auto-compile" "-s" helper "probe"))
+    (list "guile" "--no-auto-compile" "-s"))
+   (else
+    (err "Guix is needed to edit the configuration: `guix' is not on PATH, and this Guile cannot read G-expressions (#~) in it.")
+    #f)))
+
+(define (helper-runner helper)
+  "The cached runner decision for this run; decided on first use."
+  (when (eq? %helper-runner 'undecided)
+    (set! %helper-runner (decide-helper-runner helper)))
+  %helper-runner)
+
+(define (decode-helper-arg text)
+  "TEXT, one call-guile-helper extra argument written with ~s (Scheme string
+   syntax), read back to the string it stands for; #f when TEXT is not
+   exactly one string datum."
+  (catch #t
+    (lambda ()
+      (call-with-input-string text
+        (lambda (port)
+          (let* ((datum (read port))
+                 (rest (read port)))
+            (and (string? datum) (eof-object? rest) datum)))))
+    (lambda _ #f)))
+
 (define* (call-guile-helper config-file subcommand extra-args #:optional (install-root #f))
   "Run guile-config-helper.scm SUBCOMMAND against CONFIG-FILE.
 
@@ -511,9 +661,13 @@
    change someone else made meanwhile.  A helper failure leaves the config
    untouched; an unchanged result writes nothing.
 
-   extra-args: list of already-formatted argument strings appended after the
-   temp file name.  Empty for subcommands that take only the config.
-   Returns #t on success, #f on failure.
+   extra-args: list of argument strings appended after the temp file name,
+   each written with ~s (Scheme string syntax, as the callers always have).
+   They are read back here and passed as an argument list, never through a
+   shell; one that is not exactly one string datum is refused.  Empty for
+   subcommands that take only the config.
+   The helper runs with the Guix helper-runner chooses (once per run), before
+   anything is copied.  Returns #t on success, #f on failure.
 
    Tests force the sudo path with the config-write-needs-sudo? parameter."
   (let* ((root (or install-root
@@ -529,14 +683,23 @@
       (err (format #f "Calculated install_root: ~a" root))
       (throw 'helper-not-found))
 
-    (edit-config-file
-     config-file
-     (lambda (tmp-file)
-       (zero? (system (format #f "guile --no-auto-compile -s ~s ~a ~s~a"
-                              guile-helper subcommand tmp-file
-                              (string-concatenate
-                               (map (lambda (a) (string-append " " a))
-                                    extra-args)))))))))
+    (let ((args (map decode-helper-arg extra-args)))
+      (cond
+       ((memv #f args)
+        (err (format #f "Not running the config helper: argument ~s is not one quoted string"
+                     (list-ref extra-args (list-index not args))))
+        #f)
+       ((helper-runner guile-helper)
+        => (lambda (runner)
+             (edit-config-file
+              config-file
+              (lambda (tmp-file)
+                (eqv? 0 (status:exit-val
+                         (apply system*
+                                (append runner
+                                        (list guile-helper subcommand tmp-file)
+                                        args))))))))
+       (else #f)))))
 
 (define* (guile-add-service config-file module service #:optional (install-root #f))
   "Add service using Guile S-expression parser.
@@ -926,7 +1089,8 @@
 
 (define (helper-expression-args exprs)
   "EXPRS as call-guile-helper arguments: each written as Scheme text, then
-   quoted for the shell the way guile-add-service quotes its arguments."
+   written again with ~s, the way guile-add-service writes its arguments;
+   call-guile-helper reads that second layer back."
   (map (lambda (expr) (format #f "~s" (format #f "~s" expr))) exprs))
 
 (define* (add-packages config-file backup-dir #:optional (install-root #f))

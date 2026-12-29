@@ -114,7 +114,8 @@
         "postinstall/recipes/add/fonts.scm"
         "postinstall/recipes/add/doom/emacs.scm"
         "postinstall/recipes/add/vanilla/emacs.scm"
-        "lib/guile-config-helper.scm"))
+        "lib/guile-config-helper.scm"
+        "lib/guix-channels.scm"))
 
 ;;; The ~/guix-customize/customize entry point for a layout platform.
 (define (customization-entry-target platform)

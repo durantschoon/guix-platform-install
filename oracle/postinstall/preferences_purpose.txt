@@ -140,6 +140,58 @@ backup is taken before any write, and a preference that is already set writes
 nothing at all (see section 5).
 
 
+WHICH GUIX RUNS THE HELPER. The helper is only as good as the
+(guix read-print) it loads. With the distribution Guix 1.4.0 on Ubuntu noble,
+plain `guile' cannot read #~ at all, and `guix repl' reads it but drops the
+comments inside every G-expression while reporting success. So before the
+temp copy is taken, apply-preferences asks helper-runner, which asks the
+helper's `probe' (exit 0 fine, 3 cannot read the config):
+
+  1. guix on PATH, `guix repl -- HELPER probe' exits 0: every edit runs as
+     guix repl -- HELPER SUBCOMMAND TEMP ARGS...
+  2. guix on PATH, probe nonzero: one [WARN] line naming the reason (3, or
+     the exit code), what the pinned Guix costs, then "Fetch and use the
+     pinned Guix? [y/N]". Yes: guix time-machine -C LIB/guix-channels.scm --
+     repl -- HELPER probe (output shown: the first fetch takes minutes), then
+     the edits the same way. No, or that probe fails: [ERROR], the `guix
+     pull' advice, "No changes were written; your configuration is
+     untouched.", #f.
+  3. no guix: plain guile, only when its probe passes; otherwise one [ERROR]
+     saying Guix is needed.
+
+Step 2 is OFF: %offer-provided-guix? is #f, as in postinstall/lib.scm. From
+the distribution Guix 1.4.0 the time-machine spent about an hour on the
+fetch and then could not build the pin ("spawn: unbound variable"). So a
+failed probe is refused at once: [ERROR] with the reason, then "Install a
+current Guix (see the Guix manual's Installation page, ...), or try updating
+this one with `guix pull', then run this again." -- no promise that `guix
+pull' works -- and "No changes were written; your configuration is
+untouched." The pinned-runner code stays, for a prebuilt provided Guix
+later; tests set the constant to #t to keep it tested.
+
+This is a COPY of the same logic in postinstall/lib.scm (decide-helper-runner
+and its helpers), because this script is delivered on its own and must not
+load lib.scm. The comments in both say so; change them together. The decision
+is cached for the run, so the question is asked once for the three edits.
+
+apply-edit and run-quietly now take an argument list. Before, the command was
+the words joined with spaces and handed to a shell, unquoted -- which is also
+why the "helper failure" test passed: "not a valid host name!" was split into
+four arguments and the helper printed its usage. The helper now refuses such
+a name itself (set-host-name applies the rule of valid-host-name? here). To
+keep the helper's stderr in the captured output, run-quietly runs
+sh -c 'exec "$@" 2>&1' sh PROGRAM ARGS...: the script text is constant and
+every piece of data is an argument.
+
+Test seam: prompt-port, a parameter; #f (the only value this file gives it)
+means /dev/tty. Tests parameterize it with a string port, put a recording
+`guix' (or, for case 3, a recording `guile' and no guix) first on PATH, and
+call forget-helper-runner! between cases.
+
+OMITTED: fetching the pinned Guix without asking. It costs the user minutes,
+network and disk; on a 1 GiB instance that is their call.
+
+
 4. THE LOGIN SHELL, AND WHY BASH OMITS THE FIELD
 ------------------------------------------------
 
@@ -332,8 +384,10 @@ typed a slash in a host name.
 -------------------------------
 
 oracle/tests/test-oracle-preferences.scm is fully offline: no `guix system`,
-no `guix repl`, no network, and no contact with the real /etc/config.scm --
-every config it touches is a fixture in a temporary directory.
+no `guix time-machine`, no network, and no contact with the real
+/etc/config.scm -- every config it touches is a fixture in a temporary
+directory. Section 11 runs the helper the way the script does (with guix on
+PATH, an offline `guix repl'); section 12 replaces guix with a stub.
 
 That leaves genuinely untested, and it is listed here so nobody mistakes green
 tests for a verified feature:

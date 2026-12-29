@@ -38,6 +38,46 @@ Availability was checked rather than assumed (2026-08-08): it resolves from
 SYSTEM profile -- and loads under bare `guile', with no `guix repl' wrapper.
 `guix' is in %base-packages, so a fresh install and the Oracle image both have
 it. No caller's invocation had to change.
+(Callers now run the helper through `guix repl --' when guix is on PATH, so
+the module comes from the user's current Guix rather than whatever is on
+guile's load path; see "The probe" below.)
+
+
+The probe: can this Guix read the config?
+-----------------------------------------
+
+Resolving (guix read-print) does not mean it can do the job. Measured with
+the distribution Guix 1.4.0 on Ubuntu noble against the August
+oracle-image.scm:
+
+- plain `guile': "Unknown # object: \"#~\"", nothing written;
+- `guix repl': the edit "succeeds", the data are right, and 21 of the 144
+  comment lines (the ones inside G-expressions) are gone.
+
+So at startup, right after the module resolves, the helper reads
+%probe-sample (#~, #$, a comment before the form and one inside the
+G-expression) with read-with-comments, prints it back with
+pretty-print-with-comments, and requires all four to survive. If they do
+not, it prints one [ERROR] line ("This Guix cannot read G-expressions (#~) in
+a configuration; ...") and exits 3 before touching any file. Exit 3 means
+only this; 1 stays for every other failure, a missing (guix read-print)
+included. The `probe' subcommand runs the check alone (0 or 3, silent on
+success), so callers can ask before they copy anything; postinstall/lib.scm
+and oracle/postinstall/preferences.scm then pick the user's Guix
+(`guix repl --'), the pinned one in lib/guix-channels.scm
+(`guix time-machine'), or plain guile.
+
+Although checking only that the sample READS would be simpler, it would pass
+on Guix 1.4.0 under `guix repl' and then delete comments: the print-back is
+the part that catches it.
+
+set-host-name refuses a name that is not one RFC 1123 label (1-63 ASCII
+letters, digits and hyphens, no hyphen at either end) with [ERROR] and exit
+1 -- the rule of valid-host-name? in oracle/postinstall/preferences.scm, so
+the two cannot disagree. Callers used to reach the helper through an
+unquoted shell string, which split such a name into several arguments and
+failed by accident; with an argument list the name arrives whole, and the
+refusal has to be deliberate.
 
 
 Why NOT a sidecar file of comments

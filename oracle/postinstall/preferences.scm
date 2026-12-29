@@ -58,13 +58,18 @@
 
 (define tty-port #f)
 
+;; Test seam: the port prompts read.  #f (the default, and the only value
+;; this file ever gives it) means /dev/tty; tests parameterize it with a
+;; string port, as postinstall/lib.scm's menus do with current-menu-input.
+(define prompt-port (make-parameter #f))
+
 (define (tty)
-  (unless tty-port
+  (unless (or (prompt-port) tty-port)
     (set! tty-port
           (catch #t
             (lambda () (open-input-file "/dev/tty"))
             (lambda _ (die "cannot open /dev/tty; run this from a terminal")))))
-  tty-port)
+  (or (prompt-port) tty-port))
 
 (define (ask prompt default)
   "Prompt for a line.  An empty answer keeps DEFAULT, so pressing Enter through
@@ -124,9 +129,11 @@
       (apply run-command args)
       (apply run-privileged args)))
 
-(define (run-quietly command)
-  "Run COMMAND through the shell, returning (STATUS . OUTPUT)."
-  (let* ((port (open-input-pipe (string-append command " 2>&1")))
+(define (run-quietly . args)
+  "Run ARGS (a program and its arguments), returning (STATUS . OUTPUT) with
+   stderr in OUTPUT.  No shell sees the data: the sh script is constant and
+   only redirects stderr, and every piece of data is an argument."
+  (let* ((port (apply open-pipe* OPEN_READ "sh" "-c" "exec \"$@\" 2>&1" "sh" args))
          (output (get-string-all port))
          (status (close-pipe port)))
     (cons (status:exit-val status) output)))
@@ -387,19 +394,141 @@
         (begin (warn "Could not write a backup of the configuration")
                #f))))
 
+;;; ----------------------------------------------------------------------------
+;;; Which Guix runs the helper
+;;; ----------------------------------------------------------------------------
+;;;
+;;; A copy of the runner choice in postinstall/lib.scm (decide-helper-runner
+;;; and its helpers), because this script is delivered on its own and must
+;;; not load lib.scm.  Keep the two in step: same order, same commands, same
+;;; messages.  Decided once per run, before anything is copied:
+;;;   1. the user's Guix, when `guix repl -- HELPER probe' exits 0:
+;;;        guix repl -- HELPER ARGS...
+;;;   2. otherwise, after a yes on the terminal (default no), the pinned Guix
+;;;      (only while %offer-provided-guix? is true; it is #f, so refused):
+;;;        guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
+;;;   3. no guix on PATH: guile --no-auto-compile -s HELPER ARGS..., only when
+;;;      its probe passes.
+;;; Test seams: prompt-port for the question; recording stubs of `guix' and
+;;; `guile' first on PATH; forget-helper-runner! between cases; module-set!
+;;; of %offer-provided-guix? to reach step 2.  This file never calls
+;;; forget-helper-runner! or changes the constant.
+
+(define %helper-probe-cannot-read 3)
+
+;; Whether a failed probe offers the pinned Guix (step 2 below).  Off: from
+;; the distribution Guix 1.4.0, `guix time-machine' spends about an hour
+;; fetching and authenticating the pin and then cannot build it
+;; (compute-guix-derivation fails with "spawn: unbound variable").  While it
+;; is #f a failed probe goes straight to user-guix-refusal: no question, no
+;; time-machine, no fetch.  The pinned-runner code stays for when a provided
+;; Guix that such a machine can run exists.  Tests set it to #t to exercise
+;; that path; nothing in this file changes it.
+(define %offer-provided-guix? #f)
+
+;; 'undecided, or the decision: the runner's program and arguments (a list
+;; HELPER ARGS... are appended to), or #f (no usable Guix; refused).
+(define %helper-runner 'undecided)
+
+(define (forget-helper-runner!)
+  "Clear the cached runner decision (tests only)."
+  (set! %helper-runner 'undecided))
+
+(define (program-on-path name)
+  "The first executable NAME in $PATH, or #f."
+  (find (lambda (path) (and (file-exists? path) (access? path X_OK)))
+        (map (lambda (dir) (string-append dir "/" name))
+             (parse-path (or (getenv "PATH") "")))))
+
+(define (pinned-guix-advice)
+  (info "Update your Guix with `guix pull' and run this again, or answer yes")
+  (info "when asked to use the pinned Guix."))
+
+(define (user-guix-reason probe-status)
+  "One line: why the user's Guix cannot edit the config, by PROBE-STATUS."
+  (if (eqv? probe-status %helper-probe-cannot-read)
+      "Your Guix cannot read G-expressions (#~) in a configuration without losing comments, so it cannot edit this one."
+      (format #f "Your Guix could not run the config helper (exit ~a; (guix read-print) may be missing), so it cannot edit this one."
+              probe-status)))
+
+(define (user-guix-refusal probe-status)
+  "The refusal while %offer-provided-guix? is #f: the reason, then what to
+   do.  Returns #f.  It does not promise that `guix pull' works: from the
+   distribution Guix 1.4.0 it may not."
+  (oops (user-guix-reason probe-status))
+  (info "Install a current Guix (see the Guix manual's Installation page,")
+  (info "https://guix.gnu.org/manual/en/html_node/Installation.html), or try")
+  (info "updating this one with `guix pull', then run this again.")
+  #f)
+
+(define (pinned-guix-runner helper probe-status)
+  "Offer the pinned Guix after the user's Guix failed its probe with
+   PROBE-STATUS.  The runner list, or #f after the advice."
+  (let* ((beside (string-append (dirname helper) "/guix-channels.scm"))
+         (channels (if (file-exists? beside) (canonicalize-path beside) beside)))
+    (warn (user-guix-reason probe-status))
+    (cond
+     ((not (file-exists? channels))
+      (oops (string-append "Not editing the configuration: " channels
+                           " is missing, so the pinned Guix is not available."))
+      (pinned-guix-advice)
+      #f)
+     (else
+      (info (string-append "The edit can run with the Guix this script is tested with, pinned in "
+                           channels ","))
+      (info "through `guix time-machine'. The first time, that Guix is fetched: it can take")
+      (info "several minutes and needs network access and some disk space.")
+      (if (not (yes? "Fetch and use the pinned Guix?"))
+          (begin
+            (oops "Not editing the configuration: it needs a Guix that can read G-expressions (#~).")
+            (pinned-guix-advice)
+            #f)
+          (let ((runner (list "guix" "time-machine" "-C" channels "--" "repl" "--")))
+            (info "Fetching the pinned Guix with guix time-machine...")
+            (force-output)
+            (let ((status (apply run-command (append runner (list helper "probe")))))
+              (if (eqv? 0 status)
+                  runner
+                  (begin
+                    (oops (format #f "The pinned Guix could not be fetched or cannot read the configuration (exit ~a)."
+                                  status))
+                    (pinned-guix-advice)
+                    #f)))))))))
+
+(define (decide-helper-runner helper)
+  "Choose the runner for HELPER (see above).  A list, or #f after an [ERROR]."
+  (cond
+   ((program-on-path "guix")
+    (let ((status (car (run-quietly "guix" "repl" "--" helper "probe"))))
+      (if (eqv? 0 status)
+          (list "guix" "repl" "--")
+          (if %offer-provided-guix?
+              (pinned-guix-runner helper status)
+              (user-guix-refusal status)))))
+   ((eqv? 0 (car (run-quietly "guile" "--no-auto-compile" "-s" helper "probe")))
+    (list "guile" "--no-auto-compile" "-s"))
+   (else
+    (oops "Guix is needed to edit the configuration: `guix' is not on PATH, and this Guile cannot read G-expressions (#~) in it.")
+    #f)))
+
+(define (helper-runner helper)
+  "The cached runner decision for this run; decided on first use."
+  (when (eq? %helper-runner 'undecided)
+    (set! %helper-runner (decide-helper-runner helper)))
+  %helper-runner)
+
 (define (apply-edit helper temp-file arguments description)
-  "Run one helper subcommand against TEMP-FILE.  Returns #t on success."
-  (let* ((command (string-join
-                   (append (list "guile" "--no-auto-compile" "-s" helper)
-                           arguments)
-                   " "))
-         (result (run-quietly command)))
-    (if (zero? (car result))
-        (begin (ok description) #t)
-        (begin (oops (string-append description " -- FAILED"))
-               (for-each (lambda (line) (say "        ~a\n" line))
-                         (string-split (string-trim-right (cdr result)) #\newline))
-               #f))))
+  "Run one helper subcommand against TEMP-FILE, with the runner of this run,
+   as an argument list.  Returns #t on success."
+  (let ((runner (helper-runner helper)))
+    (and runner
+         (let ((result (apply run-quietly (append runner (list helper) arguments))))
+           (if (eqv? 0 (car result))
+               (begin (ok description) #t)
+               (begin (oops (string-append description " -- FAILED"))
+                      (for-each (lambda (line) (say "        ~a\n" line))
+                                (string-split (string-trim-right (cdr result)) #\newline))
+                      #f))))))
 
 ;;; ----------------------------------------------------------------------------
 ;;; Writing the edited copy back
@@ -544,7 +673,8 @@
    worked, and then only by replace-config-file (atomic, attributes kept,
    refused if the config changed meanwhile).  Returns #t if the configuration
    was updated or already held these values.  A config with more than one
-   hard link is refused before anything is copied."
+   hard link is refused before anything is copied, and so is a run with no
+   Guix that can read the config (helper-runner)."
   (let* ((target (canonicalize-path config-file))
          (metadata (stat target)))
     (if (not (and (eq? 'regular (stat:type metadata))
@@ -554,38 +684,42 @@
                                " one hard link; refusing to replace it."))
           (oops "No changes were written; your configuration is untouched.")
           #f)
-        (let* ((temp (make-temp-copy config-file))
-               (original (file-bytes temp)))
-          (define (cleanup!)
-            (when (file-exists? temp) (delete-file temp)))
-          (let ((all-ok?
-                 (and (apply-edit helper temp
-                                  (list "set-host-name" temp host-name)
-                                  (string-append "Host name -> " host-name))
-                      (apply-edit helper temp
-                                  (list "set-timezone" temp timezone)
-                                  (string-append "Timezone -> " timezone))
-                      (apply-edit helper temp
-                                  (list "set-login-shell" temp user-name shell)
-                                  (string-append "Login shell -> " shell)))))
-            (cond
-             ((not all-ok?)
-              (cleanup!)
+        (if (not (helper-runner helper))
+            (begin
               (oops "No changes were written; your configuration is untouched.")
               #f)
-             ((equal? original (file-bytes temp))
-              (cleanup!)
-              (ok (string-append config-file " already holds these values;"
-                                 " nothing to write"))
-              #t)
-             (else
-              (backup-config config-file)
-              (let ((written? (replace-config-file config-file target metadata
-                                                   original temp)))
-                (cleanup!)
-                (when written?
-                  (ok (string-append "Wrote " config-file)))
-                written?))))))))
+            (let* ((temp (make-temp-copy config-file))
+                   (original (file-bytes temp)))
+              (define (cleanup!)
+                (when (file-exists? temp) (delete-file temp)))
+              (let ((all-ok?
+                     (and (apply-edit helper temp
+                                      (list "set-host-name" temp host-name)
+                                      (string-append "Host name -> " host-name))
+                          (apply-edit helper temp
+                                      (list "set-timezone" temp timezone)
+                                      (string-append "Timezone -> " timezone))
+                          (apply-edit helper temp
+                                      (list "set-login-shell" temp user-name shell)
+                                      (string-append "Login shell -> " shell)))))
+                (cond
+                 ((not all-ok?)
+                  (cleanup!)
+                  (oops "No changes were written; your configuration is untouched.")
+                  #f)
+                 ((equal? original (file-bytes temp))
+                  (cleanup!)
+                  (ok (string-append config-file " already holds these values;"
+                                     " nothing to write"))
+                  #t)
+                 (else
+                  (backup-config config-file)
+                  (let ((written? (replace-config-file config-file target metadata
+                                                       original temp)))
+                    (cleanup!)
+                    (when written?
+                      (ok (string-append "Wrote " config-file)))
+                    written?)))))))))
 
 ;;; ============================================================================
 ;;; The reconfigure OFFER

@@ -1,0 +1,80 @@
+lib/guix-channels.scm -- purpose and justification
+==================================================
+
+What this file is for
+---------------------
+
+It names the Guix that lib/guile-config-helper.scm runs with when the user's
+own Guix cannot read their configuration. Callers (call-guile-helper in
+postinstall/lib.scm, apply-edit in oracle/postinstall/preferences.scm) run
+
+  guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
+
+only after the helper's `probe' failed with the user's Guix and the user
+answered yes to fetching this one.
+
+It is not a system channel file. Nothing reconfigures with it and nothing
+installs it as ~/.config/guix/channels.scm.
+
+The offer is currently OFF (%offer-provided-guix? is #f in both callers):
+from the distribution Guix 1.4.0, time-machine could not build this pin
+("spawn: unbound variable" in compute-guix-derivation, after about an hour
+of fetching). The file stays because a prebuilt provided Guix is planned to
+use the same pin.
+
+
+Why it exists
+-------------
+
+Measured on Ubuntu noble with the distribution's Guix 1.4.0:
+
+- under plain `guile', (guix read-print) cannot read `#~' at all
+  ("Unknown # object: \"#~\"");
+- under `guix repl' it reads `#~' (the gexp reader is installed by then), but
+  the comments INSIDE a G-expression are dropped on the way back out. On the
+  August oracle-image.scm that was 21 of 144 comment lines, with the edit
+  reported as "[OK] Configuration updated".
+
+Either way the helper must not edit with that Guix. A current Guix keeps all
+of them, so the fix is to run the helper with a current Guix, and the one we
+can name and test against is this pinned commit.
+
+
+Field by field
+--------------
+
+name 'guix
+  The one channel the helper needs. No nonguix: the helper uses only
+  (guix read-print), so a second channel would only make the first fetch
+  longer.
+
+url "https://git.savannah.gnu.org/git/guix.git"
+  The product's default URL (%default-guix-git-url in postinstall/lib.scm)
+  and the URL of the known-good pins. Savannah mirrors codeberg; on
+  2026-12-29 both master heads were the same commit.
+
+branch "master" / commit df2d121208127ac22f10e0f7c2f38d6c74e106a3
+  The Guix the helper's tests were run with. A commit, not a branch, so the
+  helper runs with exactly what was tested and a second run reuses the cache.
+
+introduction
+  The official Guix introduction (the same commit and fingerprint as
+  %guix-introduction-commit / %guix-introduction-fingerprint in
+  postinstall/lib.scm). Without it time-machine cannot authenticate the
+  channel.
+
+
+Statements of omission
+----------------------
+
+- Although it is tempting to reuse known-good/framework-dual-geeeks/
+  channels.scm, it is not used: that file records one machine's channels
+  (nonguix included) and moves when that machine moves.
+
+- No test ties this commit to the known-good pins, for the same reason.
+  To move this pin, pick a commit on which the helper's tests pass with that
+  Guix; the comment at the top of the file says so.
+
+- It is delivered with the helper (customization-files, CustomizationFiles,
+  update-manifest.sh) because a caller that finds the helper must also find
+  this file beside it; without it the provided-Guix path is not offered.
