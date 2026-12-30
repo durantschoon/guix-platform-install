@@ -412,6 +412,147 @@
 (rmdir probe-stub-dir)
 
 ;;; ---------------------------------------------------------------------------
+;;; Vendored mode (GUIX_PLATFORM_VENDORED_GUIX)
+;;;
+;;; With the variable naming lib/vendor, the helper must take (guix
+;;; read-print) and its five Guix modules from that directory's source.  The
+;;; fakes below would win under a naive load-path setup: a (guix read-print)
+;;; that rejects #~ first on the load path, and a compiled copy of it, dated
+;;; a day ahead, first on the compiled path.
+;;; ---------------------------------------------------------------------------
+
+(section "vendored mode")
+
+(define vendor-dir (string-append repository-root "/lib/vendor"))
+(define fake-source-dir (string-append work-dir "/fake-source"))
+(define fake-compiled-dir (string-append work-dir "/fake-compiled"))
+(define fake-source (string-append fake-source-dir "/guix/read-print.scm"))
+(define fake-compiled (string-append fake-compiled-dir "/guix/read-print.go"))
+(for-each mkdir (list fake-source-dir (string-append fake-source-dir "/guix")
+                      fake-compiled-dir (string-append fake-compiled-dir "/guix")))
+(call-with-output-file fake-source
+  (lambda (port)
+    (display "(define-module (guix read-print)
+  #:export (read-with-comments pretty-print-with-comments comment? blank?))
+;; A fake: Guile's own reader, which cannot read #~.
+(define (read-with-comments port) (read port))
+(define (pretty-print-with-comments port obj) (write obj port) (newline port))
+(define (comment? obj) #f)
+(define (blank? obj) #f)
+" port)))
+(let ((status (system* "guile" "--no-auto-compile" "-c"
+                       (format #f "(use-modules (system base compile)) (compile-file ~s #:output-file ~s)"
+                               fake-source fake-compiled))))
+  (check "fake compiled (guix read-print) built" (and (zero? status)
+                                                      (file-exists? fake-compiled))))
+;; Newer than every source, so Guile would prefer it to any .scm.
+(let ((tomorrow (+ (current-time) 86400)))
+  (utime fake-compiled tomorrow tomorrow))
+
+(define* (run-helper-env env load-path compiled-path . args)
+  "Run the helper with ENV (a list of VAR=VALUE strings, through env), and
+   LOAD-PATH and COMPILED-PATH (#f or a directory) first on Guile's paths."
+  (let* ((port (apply open-pipe* OPEN_READ
+                      "sh" "-c" "exec \"$@\" 2>&1" "sh"
+                      "env" (append env
+                                    (list "guile")
+                                    (if load-path (list "-L" load-path) '())
+                                    (if compiled-path (list "-C" compiled-path) '())
+                                    (list "--no-auto-compile" "-s" helper-file)
+                                    args)))
+         (output (get-string-all port))
+         (status (close-pipe port)))
+    (cons (status:exit-val status) output)))
+
+(define vendored-env
+  (list (string-append "GUIX_PLATFORM_VENDORED_GUIX=" vendor-dir)))
+
+(let ((result (run-helper-env vendored-env #f #f "probe")))
+  (check-equal "vendored mode: probe exits 0" (car result) 0)
+  (check-equal "vendored mode: probe prints nothing" (cdr result) ""))
+
+(let ((result (run-helper-env vendored-env fake-source-dir fake-compiled-dir "probe")))
+  (check-equal "vendored mode, fake source first on the load path and a newer fake .go on the compiled path: probe exits 0"
+               (car result) 0)
+  (check-equal "vendored mode, fakes present: prints nothing (the fake is never loaded)"
+               (cdr result) ""))
+
+;; The fakes are live: without the variable they win.
+(let ((result (run-helper-env '() fake-source-dir fake-compiled-dir "probe")))
+  (check-equal "without the variable, the fakes are used: probe exits 3" (car result) 3))
+(let ((result (run-helper-env '() fake-source-dir #f "probe")))
+  (check-equal "without the variable, the fake source alone is used: probe exits 3"
+               (car result) 3))
+;; The naive design (lib/vendor first on the load path) loses to the newer
+;; compiled fake.  This is why vendored mode does not rely on %load-path.
+(let ((result (run-helper-env '() vendor-dir fake-compiled-dir "probe")))
+  (check-equal "lib/vendor only first on the load path: the newer fake .go wins, probe exits 3"
+               (car result) 3))
+
+;; The August Oracle config: an edit keeps every comment line.
+(define august-config
+  (let* ((port (open-pipe* OPEN_READ "git" "-C" repository-root "show"
+                           "1d87e87:oracle/image/oracle-image.scm"))
+         (text (get-string-all port))
+         (status (close-pipe port)))
+    (and (zero? (status:exit-val status)) (not (string-null? text)) text)))
+
+(define (comment-lines text)
+  "The lines of TEXT holding a `;' (the count the live check uses)."
+  (filter (lambda (line) (string-index line #\;))
+          (string-split text #\newline)))
+
+(define (own-line-comments text)
+  "The comment lines of TEXT that hold only a comment, trimmed: the helper
+   re-indents what it reprints, so indentation is not compared."
+  (filter (lambda (line) (string-prefix? ";" line))
+          (map string-trim (string-split text #\newline))))
+
+(if (not august-config)
+    (fail "vendored mode, August config: git show 1d87e87:oracle/image/oracle-image.scm"
+          "not a checkout with that commit")
+    (let* ((path (fixture august-config))
+           (result (run-helper-env vendored-env fake-source-dir fake-compiled-dir
+                                   "set-host-name" path "vendored-host"))
+           (after (file-text path)))
+      (check-equal "vendored mode, August config: set-host-name exits 0" (car result) 0)
+      (check "vendored mode, August config: the host name is written"
+             (string-contains after "(host-name \"vendored-host\")") after)
+      (check-equal "vendored mode, August config: 144 comment lines before"
+                   (length (comment-lines august-config)) 144)
+      (check-equal "vendored mode, August config: 144 comment lines after"
+                   (length (comment-lines after)) 144)
+      (check-equal "vendored mode, August config: every own-line comment kept, in order"
+                   (own-line-comments after) (own-line-comments august-config))))
+
+;; A value that is not a usable vendored directory is refused, never
+;; silently replaced by the load path.
+(let ((result (run-helper-env (list (string-append "GUIX_PLATFORM_VENDORED_GUIX="
+                                                   work-dir "/no-such-dir"))
+                              #f #f "probe")))
+  (check-equal "vendored mode, not a directory: exit 1" (car result) 1)
+  (check "vendored mode, not a directory: [ERROR] line"
+         (string-contains (cdr result) "[ERROR] Vendored Guix modules") (cdr result)))
+(let ((result (run-helper-env (list (string-append "GUIX_PLATFORM_VENDORED_GUIX="
+                                                   fake-source-dir))
+                              #f #f "probe")))
+  (check-equal "vendored mode, a directory missing the six files: exit 1" (car result) 1)
+  (check "vendored mode, a directory missing the six files: names the missing file"
+         (string-contains (cdr result) "profiling.scm is missing") (cdr result)))
+
+;; The vendored load happens before (guix read-print) is resolved.
+(let* ((text (file-text helper-file))
+       (load (string-contains text "(load-vendored-guix! dir)"))
+       (resolve (string-contains text "(resolve-interface '(guix read-print))")))
+  (check "helper: the vendored modules are loaded before (guix read-print) is resolved"
+         (and load resolve (< load resolve))))
+
+(delete-file fake-source)
+(delete-file fake-compiled)
+(for-each rmdir (list (string-append fake-source-dir "/guix") fake-source-dir
+                      (string-append fake-compiled-dir "/guix") fake-compiled-dir))
+
+;;; ---------------------------------------------------------------------------
 ;;; Cleanup and summary
 ;;; ---------------------------------------------------------------------------
 

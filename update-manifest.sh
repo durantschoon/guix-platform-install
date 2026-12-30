@@ -83,6 +83,15 @@ if [ -f lib/guix-channels.scm ]; then
     echo "$hash  lib/guix-channels.scm" >> "$MANIFEST_FILE"
 fi
 
+# Unmodified Guix modules the config helper uses when the user's Guix cannot
+# read the config (lib/vendor/README.md)
+for vendored in profiling memoization colors i18n diagnostics read-print; do
+    if [ -f "lib/vendor/guix/$vendored.scm" ]; then
+        hash=$(shasum -a 256 "lib/vendor/guix/$vendored.scm" | awk '{print $1}')
+        echo "$hash  lib/vendor/guix/$vendored.scm" >> "$MANIFEST_FILE"
+    fi
+done
+
 # Bootstrap postinstall script
 if [ -f lib/bootstrap-postinstall.scm ]; then
     hash=$(shasum -a 256 lib/bootstrap-postinstall.scm | awk '{print $1}')

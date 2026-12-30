@@ -732,8 +732,8 @@
                                (string-split manifest #\newline))
                    '())))
   (check "temp copy made and update-manifest.sh succeeded" generated)
-  (check-equal "layout has 12 distinct paths over the four platforms"
-               (length layout-paths) 12)
+  (check-equal "layout has 18 distinct paths over the four platforms"
+               (length layout-paths) 18)
   ;; Test 7: every raspberry-pi layout path is in the generated manifest.
   (for-each (lambda (path)
               (check (format #f "raspberry-pi layout path in manifest: ~a" path)
@@ -2578,6 +2578,7 @@ the config path."
 (define runner-noguix-dir (make-temp-dir))
 (define runner-guix-log (string-append runner-stub-dir "/guix.log"))
 (define runner-guile-log (string-append runner-noguix-dir "/guile.log"))
+(define runner-vendored-log (string-append runner-stub-dir "/vendored.log"))
 (write-file (string-append runner-stub-dir "/guix")
             (string-append
              "#!/bin/sh\n"
@@ -2596,6 +2597,21 @@ the config path."
              "esac\n"
              "exit 99\n"))
 (chmod (string-append runner-stub-dir "/guix") #o755)
+;; A stub `guile' beside the stub `guix' (so only on PATH when it is): it
+;; answers the shipped-modules probe (GUIX_PLATFORM_VENDORED_GUIX set, then
+;; `--no-auto-compile -s HELPER probe') with $RUNNER_VENDORED_PROBE, logs
+;; every shipped-modules call in $RUNNER_VENDORED_LOG (not the guix log, so
+;; the guix calls the cases below count are unchanged), and runs the real
+;; guile for everything else.
+(write-file (string-append runner-stub-dir "/guile")
+            (string-append
+             "#!/bin/sh\n"
+             "if [ -n \"$GUIX_PLATFORM_VENDORED_GUIX\" ]; then\n"
+             "  printf '%s\\n' \"$*\" >> \"$RUNNER_VENDORED_LOG\"\n"
+             "  if [ \"$4\" = probe ] && [ -n \"$RUNNER_VENDORED_PROBE\" ]; then exit \"$RUNNER_VENDORED_PROBE\"; fi\n"
+             "fi\n"
+             "exec \"$RUNNER_REAL_GUILE\" \"$@\"\n"))
+(chmod (string-append runner-stub-dir "/guile") #o755)
 (write-file (string-append runner-noguix-dir "/guile")
             (string-append
              "#!/bin/sh\n"
@@ -2638,17 +2654,21 @@ the config path."
       (if i (loop (+ i (string-length needle)) (+ n 1)) n))))
 
 (define* (run-runner case edits #:key (user-probe 0) (pinned-probe 0)
-                     (answers "") (guix? #t) (offer? #f))
+                     (answers "") (guix? #t) (offer? #f) (vendored-probe 1))
   "Run EDITS (procedures of the config path) in one run, on CASE's config.
    OFFER? forces %offer-provided-guix? to #t for the run (the seam for the
-   dormant pinned-Guix path).  Returns (values output guix-calls guile-calls)."
+   dormant pinned-Guix path).  VENDORED-PROBE is the stub guile's answer to
+   the shipped-modules probe (default 1: not usable); #f lets the real guile
+   and the real lib/vendor answer.  Returns (values output guix-calls
+   guile-calls); the shipped-modules calls are in runner-vendored-log."
   (let ((old-path (getenv "PATH"))
         (old-tmpdir (getenv "TMPDIR"))
         (old-offer %offer-provided-guix?))
     (when offer? (set! %offer-provided-guix? #t))
     (force-output)
     (for-each (lambda (f) (when (file-exists? f) (delete-file f)))
-              (list runner-guix-log runner-guile-log runner-argv-log))
+              (list runner-guix-log runner-guile-log runner-argv-log
+                    runner-vendored-log))
     (setenv "PATH" (if guix?
                        (string-append runner-stub-dir ":" old-path)
                        runner-path-without-guix))
@@ -2656,9 +2676,13 @@ the config path."
     (setenv "RUNNER_GUIX_LOG" runner-guix-log)
     (setenv "RUNNER_GUILE_LOG" runner-guile-log)
     (setenv "RUNNER_ARGV_LOG" runner-argv-log)
+    (setenv "RUNNER_VENDORED_LOG" runner-vendored-log)
     (setenv "RUNNER_REAL_GUILE" runner-real-guile)
     (setenv "RUNNER_USER_PROBE" (number->string user-probe))
     (setenv "RUNNER_PINNED_PROBE" (number->string pinned-probe))
+    (if vendored-probe
+        (setenv "RUNNER_VENDORED_PROBE" (number->string vendored-probe))
+        (unsetenv "RUNNER_VENDORED_PROBE"))
     (forget-helper-runner!)
     (let ((result
            (quietly
@@ -2945,6 +2969,353 @@ the config path."
         (check-equal (string-append label ": the config is byte-identical")
                      (file-bytes config) bytes)))))
  '("emacs" "\"a\" \"b\"" "(gnu packages linux)" "\"unterminated"))
+
+;;; ---------------------------------------------------------------------------
+;;; 18. Licence, the shipped Guix modules, and the runner's step 3
+;;;
+;;; COPYING and lib/vendor/guix/*.scm are checked against sha256 sums
+;;; recorded here and, when a local Guix checkout holds the pinned commit,
+;;; against the commit itself.  The runner cases reuse section 17's stubs;
+;;; #:vendored-probe 0 makes the stub guile pass the shipped-modules probe,
+;;; and #f lets the real guile and the real lib/vendor answer it.
+;;; ---------------------------------------------------------------------------
+
+(section "18. Licence and the shipped Guix modules")
+
+(define vendored-guix-commit "df2d121208127ac22f10e0f7c2f38d6c74e106a3")
+
+(define want-copying-sha256
+  "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903")
+
+;; Dependency order, as the helper loads them.
+(define want-vendored-sha256
+  '(("profiling"   . "b534d22ee8b2daea26f7bb1c2b1a50401644e973db53d1f19ac1333722a45782")
+    ("memoization" . "d3db6947c0418df39d4ca6b9386751d2f21d1b98861d9dcea9f79f7675987161")
+    ("colors"      . "c148e5080d961556fd2d26bd2409e3e238f4d734bb51b7bc2143e243d83f9aae")
+    ("i18n"        . "eb7817099e75c55d40f77df5c93b84f4c3604570e81903735413074f52569361")
+    ("diagnostics" . "cb1fdfd5eb23d1a2a898228e04473c33630e91bec7e43531130b54aadca5d575")
+    ("read-print"  . "276bdfd9d38051dd412fba56879a238b9a8d56ff12cf06c34b8c79aba93b270d")))
+
+(define vendored-paths
+  (map (lambda (entry) (string-append "lib/vendor/guix/" (car entry) ".scm"))
+       want-vendored-sha256))
+
+(define (file-sha256 path)
+  (car (string-tokenize (car (command-output "sha256sum" "--" path)))))
+
+(define (git-show-bytes checkout spec)
+  "The bytes of SPEC (COMMIT:PATH) in CHECKOUT, or #f."
+  (let* ((port (open-pipe* OPEN_READ "git" "-C" checkout "show" spec))
+         (bytes ((@ (ice-9 binary-ports) get-bytevector-all) port))
+         (status (close-pipe port)))
+    (and (zero? (status:exit-val status)) (bytevector? bytes) bytes)))
+
+;; A local Guix checkout with the pinned commit, when there is one.
+(define guix-checkout
+  (let ((root (string-append (or (getenv "HOME") "/nonexistent")
+                             "/.cache/guix/checkouts")))
+    (find (lambda (dir)
+            (zero? (status:exit-val
+                    (system* "sh" "-c"
+                             "git -C \"$1\" cat-file -e \"$2\" 2>/dev/null"
+                             "sh" dir (string-append vendored-guix-commit ":COPYING")))))
+          (map (lambda (n) (string-append root "/" n)) (directory-entries root)))))
+
+(check-equal "licence: COPYING has the recorded sha256 (Guix's COPYING at the pinned commit)"
+             (file-sha256 (repo "COPYING")) want-copying-sha256)
+(if guix-checkout
+    (check "licence: COPYING is byte-identical to git show <pin>:COPYING in the local Guix checkout"
+           (equal? (file-bytes (repo "COPYING"))
+                   (git-show-bytes guix-checkout
+                                   (string-append vendored-guix-commit ":COPYING"))))
+    (format #t "  (no local Guix checkout with ~a; checked against the recorded sha256 only)\n"
+            vendored-guix-commit))
+
+(let* ((readme (file-text (repo "README.md")))
+       (start (string-contains readme "\n## License\n"))
+       (section-text (if start (substring readme start) "")))
+  (check "licence: README has a License section" start)
+  (for-each
+   (match-lambda
+     ((label needle)
+      (check (string-append "licence: README License section " label)
+             (string-contains section-text needle) section-text)))
+   '(("says GPL version 3 or any later version"
+      "version 3 of the License, or (at your option)\nany later version (GPL-3.0-or-later)")
+     ("says it is the licence of Guix" "same licence as Guix")
+     ("names COPYING" "[COPYING](COPYING)")
+     ("names lib/vendor/guix/ and Guix's copyright notices"
+      "`lib/vendor/guix/` holds unmodified files from Guix, under Guix's own\n  copyright notices")
+     ("names gips/ and its own terms" "`gips/` is a copy of the separate GIPS project")
+     ("says nonguix is not part of the project, not distributed, fetched by the user's Guix"
+      "the full Linux kernel). That software is not part of this project, is not\n  distributed here, and is fetched by the user's own Guix"))))
+
+(for-each
+ (match-lambda
+   ((name . want)
+    (let ((path (string-append "lib/vendor/guix/" name ".scm")))
+      (check-equal (format #f "vendored ~a: has the recorded sha256" path)
+                   (file-sha256 (repo path)) want)
+      (when guix-checkout
+        (check (format #f "vendored ~a: byte-identical to git show <pin>:guix/~a.scm" path name)
+               (equal? (file-bytes (repo path))
+                       (git-show-bytes guix-checkout
+                                       (string-append vendored-guix-commit
+                                                      ":guix/" name ".scm"))))))))
+ want-vendored-sha256)
+
+(check-equal "vendored: lib/vendor/guix holds exactly the six files"
+             (sort (directory-entries (repo "lib/vendor/guix")) string<?)
+             (sort (map (lambda (e) (string-append (car e) ".scm")) want-vendored-sha256)
+                   string<?))
+
+(let ((channel-commit
+       (match (read-all-data (file-text channels-file))
+         ((('list channel)) (channel-field channel 'commit))
+         (_ #f))))
+  (check-equal "vendored: the pin in lib/guix-channels.scm is the vendored commit"
+               channel-commit vendored-guix-commit)
+  (check "vendored: lib/vendor/README.md names the commit of lib/guix-channels.scm"
+         (and channel-commit
+              (string-contains (file-text (repo "lib/vendor/README.md")) channel-commit))))
+
+(let ((hits (car (command-output "grep" "-ril" "nonguix" "--" (repo "lib/vendor")))))
+  (check-equal "vendored: no file under lib/vendor/ mentions nonguix" hits ""))
+
+(for-each
+ (lambda (platform)
+   (check (format #f "vendored: all six in customization-files (~a)" platform)
+          (every (lambda (p) (member p (bootstrap-customization-files platform)))
+                 vendored-paths)))
+ '("cloudzy" "framework" "framework-dual" "raspberry-pi"))
+
+(for-each
+ (match-lambda
+   ((label file func)
+    (let* ((go (file-text (repo file)))
+           (start (string-contains go func))
+           (end (and start (string-contains go "\n}\n" start)))
+           (body (if end (substring go start end) "")))
+      (check (string-append "vendored: all six in " label)
+             (every (lambda (p) (string-contains body (format #f "~s," p)))
+                    vendored-paths)
+             body))))
+ '(("lib.CustomizationFiles (lib/common.go)" "lib/common.go" "func CustomizationFiles(")
+   ("layoutPaths (lib/common_test.go)" "lib/common_test.go" "func layoutPaths(")))
+
+(let* ((copy-dir (make-temp-dir))
+       (generated
+        (and (zero? (system* "sh" "-c"
+                             "tar -C \"$1\" --exclude=./.git --exclude=./.claude -cf - . | tar -C \"$2\" -xf -"
+                             "sh" repository-root copy-dir))
+             (zero? (system* "sh" "-c" "cd \"$1\" && ./update-manifest.sh >/dev/null 2>&1"
+                             "sh" copy-dir))))
+       (lines (map string-tokenize
+                   (string-split (if generated
+                                     (file-text (string-append copy-dir "/SOURCE_MANIFEST.txt"))
+                                     "")
+                                 #\newline))))
+  (for-each
+   (match-lambda
+     ((name . want)
+      (check (format #f "vendored: lib/vendor/guix/~a.scm in a manifest regenerated in a temp copy, with its hash" name)
+             (member (list want (string-append "lib/vendor/guix/" name ".scm")) lines))))
+   want-vendored-sha256)
+  (system* "rm" "-rf" "--" copy-dir))
+
+(section "18. Which Guix runs the helper: the shipped modules (step 3)")
+
+(define shipped-info
+  "This Guix cannot edit the configuration, so the copy of the Guix modules shipped with these scripts is used.")
+(define runner-vendor-dir (canonicalize-path (repo "lib/vendor")))
+
+(define (vendored-calls)
+  (log-lines runner-vendored-log))
+
+(define (vendored-kinds calls)
+  "Each shipped-modules call as 'probe, an edit's subcommand, or the line."
+  (map (lambda (line)
+         (let ((words (string-split line #\space)))
+           (if (and (>= (length words) 4)
+                    (equal? (list-head words 3)
+                            (list "--no-auto-compile" "-s" runner-helper)))
+               (if (equal? (list-ref words 3) "probe")
+                   'probe
+                   (list-ref words 3))
+               line)))
+       calls))
+
+;; (a) The user's Guix passes: guix repl, no [INFO] line, step 3 never runs.
+(let* ((case (fresh-runner-case)) (config (assq-ref case 'config)))
+  (match (run-runner case (list add-packages-edit) #:vendored-probe 0)
+    ((values output guix-calls guile-calls)
+     (check-equal "runner 18(a) user's Guix passes: returns #t" values '(#t))
+     (check-equal "runner 18(a) user's Guix passes: probe and edit through guix repl --"
+                  (map (lambda (l) (string-join (list-head (string-split l #\space) 4) " "))
+                       guix-calls)
+                  (list (string-append "repl -- " runner-helper " probe")
+                        (string-append "repl -- " runner-helper " add-packages")))
+     (check "runner 18(a) user's Guix passes: no [INFO] line about the shipped modules"
+            (not (string-contains output shipped-info)) output)
+     (check-equal "runner 18(a) user's Guix passes: the shipped modules are not tried"
+                  (vendored-calls) '()))))
+
+;; (b) The user's probe returns 3 and the shipped modules pass.
+(for-each
+ (match-lambda
+   ((label offer?)
+    (let* ((case (fresh-runner-case)) (config (assq-ref case 'config))
+           (global-before (global-tmp-leftovers)))
+      (match (run-runner case (list add-packages-edit) #:user-probe 3
+                         #:vendored-probe 0 #:answers "n\n" #:offer? offer?)
+        ((values output guix-calls guile-calls)
+         (check-equal (string-append label ": returns #t") values '(#t))
+         (check (string-append label ": the config holds the edit")
+                (has-packages-edit? config))
+         (check-equal (string-append label ": one [INFO] line about the shipped modules")
+                      (occurrences shipped-info output) 1)
+         (check (string-append label ": it is an [INFO] line")
+                (string-contains output (string-append "[INFO]\x1b[0m  " shipped-info))
+                output)
+         (check (string-append label ": no question, no [ERROR], no fetch")
+                (not (or (string-contains output pinned-question)
+                         (string-contains output "[ERROR]")
+                         (string-contains output "Fetching")))
+                output)
+         (check-equal (string-append label ": guix ran only the user's probe")
+                      guix-calls (list (string-append "repl -- " runner-helper " probe")))
+         (check-equal (string-append label ": shipped modules: probe, then the edit, with guile --no-auto-compile -s")
+                      (vendored-kinds (vendored-calls)) '(probe "add-packages"))
+         (check-nothing-left label case '("config.scm"))
+         (check-equal (string-append label ": no new temp files in /tmp")
+                      (global-tmp-leftovers) global-before))))))
+ '(("runner 18(b) probe 3, shipped modules pass" #f)
+   ("runner 18(f) offer forced on, probe 3, shipped modules pass (step 3 before the offer)" #t)))
+
+;; (b') The user's probe fails with another code (1): the same.
+(let* ((case (fresh-runner-case)) (config (assq-ref case 'config)))
+  (match (run-runner case (list add-packages-edit) #:user-probe 1 #:vendored-probe 0)
+    ((values output guix-calls guile-calls)
+     (check-equal "runner 18(b) probe 1, shipped modules pass: returns #t" values '(#t))
+     (check-equal "runner 18(b) probe 1, shipped modules pass: one [INFO] line"
+                  (occurrences shipped-info output) 1))))
+
+;; (c) Both fail: the refusal (user-guix-refusal), byte-identical, nothing left.
+(for-each
+ (match-lambda
+   ((probe reason)
+    (let* ((case (fresh-runner-case)) (config (assq-ref case 'config))
+           (bytes (file-bytes config))
+           (label (format #f "runner 18(c) probe ~a, shipped modules fail" probe))
+           (global-before (global-tmp-leftovers)))
+      (match (run-runner case (list add-packages-edit add-ssh-edit)
+                         #:user-probe probe #:vendored-probe 3 #:answers "y\ny\n")
+        ((values output guix-calls guile-calls)
+         (check-equal (string-append label ": both edits return #f") values '(#f #f))
+         (check-equal (string-append label ": the config is byte-identical")
+                      (file-bytes config) bytes)
+         (check (string-append label ": the refusal (user-guix-refusal)")
+                (and (string-contains output (string-append "[ERROR]\x1b[0m " reason))
+                     (string-contains output
+                                      "https://guix.gnu.org/manual/en/html_node/Installation.html"))
+                output)
+         (check (string-append label ": no [INFO] line about the shipped modules, no question")
+                (not (or (string-contains output shipped-info)
+                         (string-contains output pinned-question)))
+                output)
+         (check-equal (string-append label ": shipped modules probed once, no edit")
+                      (vendored-kinds (vendored-calls)) '(probe))
+         (check-nothing-left label case '("config.scm"))
+         (check-equal (string-append label ": no new temp files in /tmp")
+                      (global-tmp-leftovers) global-before))))))
+ '((3 "Your Guix cannot read G-expressions (#~)")
+   (1 "Your Guix could not run the config helper (exit 1;")))
+
+;; (d) No guix, plain guile passes: plain guile, step 3 not tried.
+(let* ((case (fresh-runner-case)) (config (assq-ref case 'config)))
+  (match (run-runner case (list add-packages-edit) #:guix? #f #:vendored-probe 0)
+    ((values output guix-calls guile-calls)
+     (check-equal "runner 18(d) no guix, plain guile passes: returns #t" values '(#t))
+     (check-equal "runner 18(d) no guix, plain guile passes: plain guile, probe then the edit"
+                  (map (lambda (l) (string-join (list-head (string-split l #\space) 4) " "))
+                       guile-calls)
+                  (list (string-append "--no-auto-compile -s " runner-helper " probe")
+                        (string-append "--no-auto-compile -s " runner-helper " add-packages")))
+     (check "runner 18(d) no guix, plain guile passes: no [INFO] line about the shipped modules"
+            (not (string-contains output shipped-info)) output))))
+
+;; (d') No guix and plain guile fails its probe: step 3, with the real
+;; shipped modules.  A guile first on PATH fails the plain probe (no
+;; GUIX_PLATFORM_VENDORED_GUIX) and runs the real guile otherwise.
+(let* ((dir (make-temp-dir))
+       (log (string-append dir "/guile.log"))
+       (saved-path runner-path-without-guix))
+  (write-file (string-append dir "/guile")
+              (string-append
+               "#!/bin/sh\n"
+               "printf '%s|%s\\n' \"${GUIX_PLATFORM_VENDORED_GUIX:-plain}\" \"$4\" >> \"" log "\"\n"
+               "if [ -z \"$GUIX_PLATFORM_VENDORED_GUIX\" ] && [ \"$4\" = probe ]; then exit 3; fi\n"
+               "exec \"$RUNNER_REAL_GUILE\" \"$@\"\n"))
+  (chmod (string-append dir "/guile") #o755)
+  (set! runner-path-without-guix (string-append dir ":" saved-path))
+  (let* ((case (fresh-runner-case)) (config (assq-ref case 'config)))
+    (match (run-runner case (list add-packages-edit add-ssh-edit) #:guix? #f)
+      ((values output guix-calls guile-calls)
+       (check-equal "runner 18(d') no guix, plain guile fails: both edits return #t"
+                    values '(#t #t))
+       (check "runner 18(d') no guix, plain guile fails: both edits are in the config"
+              (and (has-packages-edit? config)
+                   (string-contains (file-text config) "openssh-service-type")))
+       (check-equal "runner 18(d') no guix, plain guile fails: one [INFO] line"
+                    (occurrences shipped-info output) 1)
+       (check-equal "runner 18(d') no guix, plain guile fails: plain probe, shipped probe, two shipped edits"
+                    (log-lines log)
+                    (list "plain|probe"
+                          (string-append runner-vendor-dir "|probe")
+                          (string-append runner-vendor-dir "|add-packages")
+                          (string-append runner-vendor-dir "|add-service")))
+       (check-nothing-left "runner 18(d')" case '("config.scm")))))
+  (set! runner-path-without-guix saved-path)
+  (system* "rm" "-rf" "--" dir))
+
+;; (e) Several edits in one run decide once.
+(let* ((case (fresh-runner-case)) (config (assq-ref case 'config)))
+  (match (run-runner case (list add-packages-edit add-ssh-edit)
+                     #:user-probe 3 #:vendored-probe 0)
+    ((values output guix-calls guile-calls)
+     (check-equal "runner 18(e) two edits, shipped modules: both return #t" values '(#t #t))
+     (check-equal "runner 18(e) two edits, shipped modules: one user probe"
+                  guix-calls (list (string-append "repl -- " runner-helper " probe")))
+     (check-equal "runner 18(e) two edits, shipped modules: one shipped probe, two shipped edits"
+                  (vendored-kinds (vendored-calls)) '(probe "add-packages" "add-service"))
+     (check-equal "runner 18(e) two edits, shipped modules: one [INFO] line"
+                  (occurrences shipped-info output) 1)
+     (check "runner 18(e) two edits, shipped modules: both edits are in the config"
+            (and (has-packages-edit? config)
+                 (string-contains (file-text config) "openssh-service-type"))))))
+
+;; Integration: the real guile and the real lib/vendor answer the probe
+;; (no stubbed answer), the user's probe is 3.
+(let* ((case (fresh-runner-case)) (config (assq-ref case 'config)))
+  (match (run-runner case (list add-packages-edit) #:user-probe 3 #:vendored-probe #f
+                     #:answers "y\n")
+    ((values output guix-calls guile-calls)
+     (check-equal "runner 18 integration, real guile and lib/vendor: returns #t" values '(#t))
+     (check "runner 18 integration, real guile and lib/vendor: the config holds the edit"
+            (has-packages-edit? config))
+     (check-equal "runner 18 integration, real guile and lib/vendor: one [INFO] line"
+                  (occurrences shipped-info output) 1)
+     (check "runner 18 integration, real guile and lib/vendor: no question"
+            (not (string-contains output pinned-question)) output)
+     (check-equal "runner 18 integration, real guile and lib/vendor: real probe, then the edit"
+                  (vendored-kinds (vendored-calls)) '(probe "add-packages"))
+     (check-nothing-left "runner 18 integration" case '("config.scm")))))
+
+;; The runner passes the variable as an `env' argument, not through a shell.
+(let ((lib (file-text (repo "postinstall/lib.scm"))))
+  (check "runner 18: step 3 runs env GUIX_PLATFORM_VENDORED_GUIX=... guile --no-auto-compile -s as a list"
+         (string-contains lib "(list \"env\"
+                             (string-append \"GUIX_PLATFORM_VENDORED_GUIX=\"")))
 
 (for-each (lambda (dir) (system* "rm" "-rf" "--" dir))
           (append (list runner-stub-dir runner-noguix-dir runner-argv-root)

@@ -27,6 +27,65 @@
 ;;; Resolved at run time rather than with `use-modules' so that a machine
 ;;; without guix on its load path gets the sentence below instead of Guile's
 ;;; "no code for module (guix read-print)" backtrace.
+
+;;; --- Vendored mode: the Guix modules shipped in lib/vendor -----------------
+;;;
+;;; When GUIX_PLATFORM_VENDORED_GUIX names a directory (the runner passes
+;;; INSTALL_ROOT/lib/vendor), (guix read-print) and the five Guix modules it
+;;; needs are taken from that directory's SOURCE, never from anywhere else.
+;;;
+;;; Putting the directory first on %load-path is not enough: Guile looks for
+;;; a compiled .go on %load-compiled-path as well, and loads it instead of the
+;;; source whenever it is newer.  A distribution Guix keeps its compiled
+;;; modules there (measured on Ubuntu noble: "source file .../guix/
+;;; diagnostics.scm newer than compiled .../site-ccache/guix/diagnostics.go"),
+;;; so an old compiled copy could silently replace the vendored one.  Instead
+;;; each file is read and evaluated with primitive-load, which never looks for
+;;; a compiled file, in dependency order.  Each `define-module' registers its
+;;; module, so when read-print.scm (and the resolve-interface below) ask for
+;;; (guix i18n) and the others, Guile finds them already loaded and searches
+;;; no path at all.  Core Guile only: this runs before any Guix module exists.
+;;;
+;;; Unset or empty: nothing here runs, and the helper resolves (guix
+;;; read-print) from the load path exactly as before.  A value that is not a
+;;; directory, or a file that is missing or fails to load, is an [ERROR] and
+;;; exit 1: falling back to the load path would edit with a Guix nobody chose.
+;;; The startup probe below still runs, so a vendored copy that cannot keep
+;;; #~ and its comments is refused with exit 3 like any other.
+(define %vendored-guix-modules
+  ;; Dependency order: each file needs only the ones before it.
+  '("profiling" "memoization" "colors" "i18n" "diagnostics" "read-print"))
+
+(define (vendored-guix-failure message)
+  (display (string-append "[ERROR] Vendored Guix modules (GUIX_PLATFORM_VENDORED_GUIX): "
+                          message "\n")
+           (current-error-port))
+  (exit 1))
+
+(define (load-vendored-guix! dir)
+  "Evaluate DIR/guix/NAME.scm for each of %vendored-guix-modules, from
+   source, so that their modules are registered before anything resolves
+   them."
+  (for-each
+   (lambda (name)
+     (let ((file (string-append dir "/guix/" name ".scm")))
+       (unless (file-exists? file)
+         (vendored-guix-failure (string-append file " is missing")))
+       (catch #t
+         (lambda ()
+           (save-module-excursion
+            (lambda () (primitive-load file))))
+         (lambda (key . args)
+           (vendored-guix-failure
+            (format #f "cannot load ~a (~a ~s)" file key args))))))
+   %vendored-guix-modules))
+
+(let ((dir (getenv "GUIX_PLATFORM_VENDORED_GUIX")))
+  (when (and dir (not (string-null? dir)))
+    (unless (and (file-exists? dir) (file-is-directory? dir))
+      (vendored-guix-failure (string-append dir " is not a directory")))
+    (load-vendored-guix! dir)))
+
 (define %read-print
   (catch #t
     (lambda () (resolve-interface '(guix read-print)))

@@ -678,3 +678,20 @@ This regenerates SHA256 checksums for all critical scripts and displays the mani
 
 - [docs/INSTALLATION_KNOWLEDGE.md](docs/INSTALLATION_KNOWLEDGE.md) - Implementation details and lessons learned
 - [CLAUDE.md](CLAUDE.md) - Development notes for AI assistants
+
+## License
+
+This repository is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version (GPL-3.0-or-later). This is the same licence as Guix. The
+full text is in [COPYING](COPYING).
+
+- `lib/vendor/guix/` holds unmodified files from Guix, under Guix's own
+  copyright notices. See [lib/vendor/README.md](lib/vendor/README.md).
+- `gips/` is a copy of the separate GIPS project and carries that project's
+  terms.
+- Some platform recipes can add the nonguix channel (non-free firmware and
+  the full Linux kernel). That software is not part of this project, is not
+  distributed here, and is fetched by the user's own Guix under its own
+  terms.

@@ -1161,6 +1161,12 @@ func layoutPaths(platform string) []string {
 		"postinstall/recipes/add/vanilla/emacs.scm",
 		"lib/guile-config-helper.scm",
 		"lib/guix-channels.scm",
+		"lib/vendor/guix/profiling.scm",
+		"lib/vendor/guix/memoization.scm",
+		"lib/vendor/guix/colors.scm",
+		"lib/vendor/guix/i18n.scm",
+		"lib/vendor/guix/diagnostics.scm",
+		"lib/vendor/guix/read-print.scm",
 	}
 }
 

@@ -228,6 +228,29 @@ once per run, before anything is copied:
   3. no `guix': plain `guile --no-auto-compile -s HELPER ...' when its probe
      passes, else one [ERROR] saying Guix is needed.
 
+(The numbers above are the order of the first version.  The order now is:
+the user's Guix; plain guile when there is no guix; the shipped modules;
+then the refusal, or the offer while it is forced on.  See below.)
+
+The shipped modules (vendored-guix-runner).  When the user's probe fails, or
+when there is no guix and plain guile's probe fails, the runner tries
+
+  env GUIX_PLATFORM_VENDORED_GUIX=LIB/vendor guile --no-auto-compile -s HELPER probe
+
+(LIB/vendor canonical, output to /dev/null like the user probe).  On exit 0
+it prints one [INFO] line, "This Guix cannot edit the configuration, so the
+copy of the Guix modules shipped with these scripts is used.", asks nothing,
+and runs every edit the same way.  `env' puts the variable in the helper's
+environment as an argument: no shell, and this process's environment stays
+as it was.  It comes before the offer because it costs nothing: six source
+files that are already here, loaded in under a second, against an hour of
+fetching that could not build.  If it fails (or lib/vendor/guix/
+read-print.scm is missing), the earlier behaviour follows unchanged:
+user-guix-refusal, the pinned offer while %offer-provided-guix? is forced
+on, or the "Guix is needed" [ERROR] when there is no guix.  lib.scm's own
+`info' prints no tag, so this line is formatted with [INFO] directly, in the
+same form as preferences.scm.
+
 The offer in step 2 is OFF: %offer-provided-guix? is #f.  Measured on
 Ubuntu noble with the distribution Guix 1.4.0, `guix time-machine' spent
 about 36 minutes cloning and 21 authenticating the pin and then could not

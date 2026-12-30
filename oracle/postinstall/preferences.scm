@@ -404,11 +404,14 @@
 ;;; messages.  Decided once per run, before anything is copied:
 ;;;   1. the user's Guix, when `guix repl -- HELPER probe' exits 0:
 ;;;        guix repl -- HELPER ARGS...
-;;;   2. otherwise, after a yes on the terminal (default no), the pinned Guix
-;;;      (only while %offer-provided-guix? is true; it is #f, so refused):
-;;;        guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
-;;;   3. no guix on PATH: guile --no-auto-compile -s HELPER ARGS..., only when
+;;;   2. no guix on PATH: guile --no-auto-compile -s HELPER ARGS..., only when
 ;;;      its probe passes.
+;;;   3. when 1 or 2 fails, the Guix modules shipped in LIB/vendor, when
+;;;      their probe passes (one [INFO] line, no question, nothing fetched):
+;;;        env GUIX_PLATFORM_VENDORED_GUIX=LIB/vendor guile --no-auto-compile -s HELPER ARGS...
+;;;   4. otherwise the refusal; or, only while %offer-provided-guix? is true
+;;;      (it is #f), after a yes on the terminal (default no), the pinned Guix:
+;;;        guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
 ;;; Test seams: prompt-port for the question; recording stubs of `guix' and
 ;;; `guile' first on PATH; forget-helper-runner! between cases; module-set!
 ;;; of %offer-provided-guix? to reach step 2.  This file never calls
@@ -416,7 +419,7 @@
 
 (define %helper-probe-cannot-read 3)
 
-;; Whether a failed probe offers the pinned Guix (step 2 below).  Off: from
+;; Whether a failed probe offers the pinned Guix (step 4 above).  Off: from
 ;; the distribution Guix 1.4.0, `guix time-machine' spends about an hour
 ;; fetching and authenticating the pin and then cannot build it
 ;; (compute-guix-derivation fails with "spawn: unbound variable").  While it
@@ -495,18 +498,36 @@
                     (pinned-guix-advice)
                     #f)))))))))
 
+(define (vendored-guix-runner helper)
+  "The runner that uses the Guix modules shipped beside HELPER (LIB/vendor),
+   when its probe passes; #f otherwise.  `env' sets the one variable for the
+   helper alone, as an argument, so nothing goes through a shell and this
+   process's environment is untouched."
+  (let ((vendor (string-append (dirname helper) "/vendor")))
+    (and (file-exists? (string-append vendor "/guix/read-print.scm"))
+         (let ((runner (list "env"
+                             (string-append "GUIX_PLATFORM_VENDORED_GUIX="
+                                            (canonicalize-path vendor))
+                             "guile" "--no-auto-compile" "-s")))
+           (and (eqv? 0 (car (apply run-quietly
+                                    (append runner (list helper "probe")))))
+                (begin
+                  (info "This Guix cannot edit the configuration, so the copy of the Guix modules shipped with these scripts is used.")
+                  runner))))))
+
 (define (decide-helper-runner helper)
   "Choose the runner for HELPER (see above).  A list, or #f after an [ERROR]."
   (cond
    ((program-on-path "guix")
     (let ((status (car (run-quietly "guix" "repl" "--" helper "probe"))))
-      (if (eqv? 0 status)
-          (list "guix" "repl" "--")
-          (if %offer-provided-guix?
-              (pinned-guix-runner helper status)
-              (user-guix-refusal status)))))
+      (cond
+       ((eqv? 0 status) (list "guix" "repl" "--"))
+       ((vendored-guix-runner helper))
+       (%offer-provided-guix? (pinned-guix-runner helper status))
+       (else (user-guix-refusal status)))))
    ((eqv? 0 (car (run-quietly "guile" "--no-auto-compile" "-s" helper "probe")))
     (list "guile" "--no-auto-compile" "-s"))
+   ((vendored-guix-runner helper))
    (else
     (oops "Guix is needed to edit the configuration: `guix' is not on PATH, and this Guile cannot read G-expressions (#~) in it.")
     #f)))

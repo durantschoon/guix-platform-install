@@ -15,6 +15,7 @@ this tree, and the menus assume nothing beyond it.
   postinstall/recipes/add/vanilla/emacs.scm
   lib/guile-config-helper.scm
   lib/guix-channels.scm          the pinned Guix the helper can run with
+  lib/vendor/guix/{profiling,memoization,colors,i18n,diagnostics,read-print}.scm  Guix modules the helper falls back to
 ```
 
 `<platform>` is `cloudzy`, `framework`, `framework-dual` or `raspberry-pi`.

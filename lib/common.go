@@ -4705,8 +4705,10 @@ type RemoteFile struct {
 // Every platform (cloudzy, framework, framework-dual, raspberry-pi) gets the
 // Guile layout of postinstall/LAYOUT.md: the platform's customize.scm,
 // postinstall/lib.scm, the five .scm recipes, lib/guile-config-helper.scm and
-// lib/guix-channels.scm (the pinned Guix the helper may run with), each at its
-// repository path, plus a customize symlink to the platform menu.
+// lib/guix-channels.scm (the pinned Guix the helper may run with) and the six
+// Guix modules in lib/vendor/guix/ (the helper's fallback when the user's Guix
+// cannot read the config), each at its repository path, plus a customize
+// symlink to the platform menu.
 // The file list must equal customization-files in
 // lib/bootstrap-postinstall.scm (TestCustomizationFilesMatchBootstrap checks
 // this).
@@ -4722,6 +4724,12 @@ func CustomizationFiles(platform string) []RemoteFile {
 		"postinstall/recipes/add/vanilla/emacs.scm",
 		"lib/guile-config-helper.scm",
 		"lib/guix-channels.scm",
+		"lib/vendor/guix/profiling.scm",
+		"lib/vendor/guix/memoization.scm",
+		"lib/vendor/guix/colors.scm",
+		"lib/vendor/guix/i18n.scm",
+		"lib/vendor/guix/diagnostics.scm",
+		"lib/vendor/guix/read-print.scm",
 	}
 	files := make([]RemoteFile, 0, len(paths)+1)
 	for _, p := range paths {

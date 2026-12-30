@@ -159,6 +159,22 @@ helper's `probe' (exit 0 fine, 3 cannot read the config):
   3. no guix: plain guile, only when its probe passes; otherwise one [ERROR]
      saying Guix is needed.
 
+(That was the first order.  Now: the user's Guix; plain guile when there is
+no guix; the shipped modules; then the refusal, or the offer while it is
+forced on.)
+
+THE SHIPPED MODULES (vendored-guix-runner). When the user's probe fails, or
+plain guile's does when there is no guix, the runner tries
+`env GUIX_PLATFORM_VENDORED_GUIX=LIB/vendor guile --no-auto-compile -s
+HELPER probe'. On exit 0 it prints one [INFO] line ("This Guix cannot edit
+the configuration, so the copy of the Guix modules shipped with these
+scripts is used."), asks nothing, and runs the three edits the same way.
+lib/vendor holds six unmodified Guix files (lib/vendor/README.md); the
+helper loads them from source and never a compiled copy (see
+lib/guile-config-helper_purpose.txt). If that probe fails too, the refusal
+below follows, unchanged. The Oracle image's own Guix passes step 1, so the
+walkthrough does not reach this.
+
 Step 2 is OFF: %offer-provided-guix? is #f, as in postinstall/lib.scm. From
 the distribution Guix 1.4.0 the time-machine spent about an hour on the
 fetch and then could not build the pin ("spawn: unbound variable"). So a

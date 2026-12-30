@@ -71,6 +71,37 @@ Although checking only that the sample READS would be simpler, it would pass
 on Guix 1.4.0 under `guix repl' and then delete comments: the print-back is
 the part that catches it.
 
+
+Vendored mode (GUIX_PLATFORM_VENDORED_GUIX, load-vendored-guix!)
+----------------------------------------------------------------
+
+When the user's Guix fails the probe, the runners try the six Guix modules
+shipped in lib/vendor/guix/ (unmodified from the commit pinned in
+lib/guix-channels.scm; see lib/vendor/README.md).  They pass
+GUIX_PLATFORM_VENDORED_GUIX=LIB/vendor, and the helper then evaluates
+profiling, memoization, colors, i18n, diagnostics and read-print from that
+directory with primitive-load, in that order, before resolving
+(guix read-print).  Each define-module registers its module, so every later
+lookup of those names finds the loaded module and searches no path.
+
+Although putting the directory first on %load-path looks like the obvious
+way, it is not enough: Guile also searches %load-compiled-path and loads a
+.go instead of the source whenever the .go is newer.  The distribution Guix
+keeps its compiled modules there (measured on Ubuntu noble: "source file
+.../guix/diagnostics.scm newer than compiled .../site-ccache/guix/
+diagnostics.go"), so an old compiled copy could replace the shipped source.
+primitive-load never looks for a compiled file.  A test puts a fake
+(guix read-print) first on the load path and a newer compiled fake first on
+the compiled path: vendored mode still passes the probe, and the naive
+load-path mode exits 3.
+
+The variable is read with core Guile only, before any Guix module exists.
+Unset or empty: nothing changes.  Not a directory, a missing file, or a load
+error: [ERROR] and exit 1, never a fall-back to the load path, which would
+edit with a Guix nobody chose.  The probe still runs afterwards, so a shipped
+copy that cannot keep #~ and its comments is refused with exit 3.
+Interpreted from source, the probe takes about 0.7 s (Guile 3.0.11).
+
 set-host-name refuses a name that is not one RFC 1123 label (1-63 ASCII
 letters, digits and hyphens, no hyphen at either end) with [ERROR] and exit
 1 -- the rule of valid-host-name? in oracle/postinstall/preferences.scm, so

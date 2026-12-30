@@ -510,11 +510,14 @@
 ;;; helper's own `probe' (exit 0: fine, exit 3: this Guix cannot read the
 ;;; config), in this order:
 ;;;   1. the user's Guix:     guix repl -- HELPER ARGS...
-;;;   2. the pinned Guix, after a yes on the terminal (only while
-;;;      %offer-provided-guix? is true; it is #f, so this is refused):
-;;;        guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
-;;;   3. no guix on PATH:      guile --no-auto-compile -s HELPER ARGS...
+;;;   2. no guix on PATH:      guile --no-auto-compile -s HELPER ARGS...
 ;;;      (only when its probe passes).
+;;;   3. when 1 or 2 fails, the Guix modules shipped in LIB/vendor, when
+;;;      their probe passes (one [INFO] line, no question, nothing fetched):
+;;;        env GUIX_PLATFORM_VENDORED_GUIX=LIB/vendor guile --no-auto-compile -s HELPER ARGS...
+;;;   4. otherwise the refusal; or, only while %offer-provided-guix? is true
+;;;      (it is #f), the pinned Guix after a yes on the terminal:
+;;;        guix time-machine -C LIB/guix-channels.scm -- repl -- HELPER ARGS...
 ;;; oracle/postinstall/preferences.scm carries a copy of this logic, because
 ;;; it is delivered on its own and must not load this file.  Keep the two in
 ;;; step: same order, same commands, same messages.
@@ -522,12 +525,12 @@
 ;;; Test seams: the question reads (menu-input-port), so tests parameterize
 ;;; current-menu-input; `guix' and `guile' are found on PATH, so tests put
 ;;; recording stubs first on it; forget-helper-runner! clears the cached
-;;; decision between cases; tests set! %offer-provided-guix? to reach step 2.
+;;; decision between cases; tests set! %offer-provided-guix? to reach the pinned offer in step 4.
 ;;; Nothing in this file calls forget-helper-runner! or changes the constant.
 
 (define %helper-probe-cannot-read 3)
 
-;; Whether a failed probe offers the pinned Guix (step 2 below).  Off: from
+;; Whether a failed probe offers the pinned Guix (step 4 above).  Off: from
 ;; the distribution Guix 1.4.0, `guix time-machine' spends about an hour
 ;; fetching and authenticating the pin and then cannot build it
 ;; (compute-guix-derivation fails with "spawn: unbound variable").  While it
@@ -617,18 +620,41 @@
                     (pinned-guix-advice)
                     #f)))))))))
 
+(define (vendored-guix-runner helper)
+  "The runner that uses the Guix modules shipped beside HELPER (LIB/vendor),
+   when its probe passes; #f otherwise.  `env' sets the one variable for the
+   helper alone, as an argument, so nothing goes through a shell and this
+   process's environment is untouched."
+  (let ((vendor (string-append (dirname helper) "/vendor")))
+    (and (file-exists? (string-append vendor "/guix/read-print.scm"))
+         (let ((runner (list "env"
+                             (string-append "GUIX_PLATFORM_VENDORED_GUIX="
+                                            (canonicalize-path vendor))
+                             "guile" "--no-auto-compile" "-s")))
+           (and (eqv? 0 (apply helper-command-status
+                               (append runner (list helper "probe"))))
+                (begin
+                  ;; Tagged [INFO] (as in preferences.scm), unlike `info'
+                  ;; here: the one line that says which Guix edits.
+                  (format #t "\x1b[0;34m[INFO]\x1b[0m  ~a\n"
+                          "This Guix cannot edit the configuration, so the copy of the Guix modules shipped with these scripts is used.")
+                  ;; Before the first edit's child writes to the same fd.
+                  (force-output)
+                  runner))))))
+
 (define (decide-helper-runner helper)
   "Choose the runner for HELPER (see above).  A list, or #f after an [ERROR]."
   (cond
    ((program-on-path "guix")
     (let ((status (helper-command-status "guix" "repl" "--" helper "probe")))
-      (if (eqv? 0 status)
-          (list "guix" "repl" "--")
-          (if %offer-provided-guix?
-              (pinned-guix-runner helper status)
-              (user-guix-refusal status)))))
+      (cond
+       ((eqv? 0 status) (list "guix" "repl" "--"))
+       ((vendored-guix-runner helper))
+       (%offer-provided-guix? (pinned-guix-runner helper status))
+       (else (user-guix-refusal status)))))
    ((eqv? 0 (helper-command-status "guile" "--no-auto-compile" "-s" helper "probe"))
     (list "guile" "--no-auto-compile" "-s"))
+   ((vendored-guix-runner helper))
    (else
     (err "Guix is needed to edit the configuration: `guix' is not on PATH, and this Guile cannot read G-expressions (#~) in it.")
     #f)))
