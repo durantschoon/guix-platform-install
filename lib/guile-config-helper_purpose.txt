@@ -241,6 +241,80 @@ explains is worse than deletion. The loop reproduces that region of the fixture
 byte-for-byte.
 
 
+Writing back: only what changed
+-------------------------------
+
+Re-printing every form restyles the whole file.  Measured on the August
+oracle-image.scm (git show 1d87e87:oracle/image/oracle-image.scm, 403 lines):
+a one-field set-host-name changed 655 diff lines and grew the file to 512
+lines, because only 5 of its 14 top-level forms survive a re-print
+byte-identical.  So read-config keeps the file's exact text and each
+top-level item's character range (in %config-sources, keyed by the file
+name, so no caller changed), and write-config builds the new text from it.
+
+- read-config-text reads the text from a string port and records ftell
+  after each item.  ftell on a string port counts UTF-8 bytes, so the
+  offsets go through byte-offset->index-table; a file read under a Latin-1
+  locale round-trips the same way because both sides use the decoded
+  string.
+
+- config-text-for tries the levels in order and uses the first whose text
+  reads back (read-with-comments, to end of file) equal? to the new items,
+  comments and vertical space included:
+
+    nested  splice-config with nested-edits: inside each changed top-level
+            form, descend while old and new are proper lists with the same
+            head.  Same length: recurse on the children that differ.  New is
+            old with code elements inserted (insertion-runs): keep every old
+            child's text and insert each new one on its own line at the
+            column of its neighbour (insertion-edits), after a margin comment
+            on that line if there is one.  Any other difference re-prints
+            that one list (reprint-edit) at its own column with
+            pretty-print-with-comments #:indent.  A ' ` , ,@ #~ #$ #$@ #+
+            #+@ prefix is descended through when both sides keep it.
+    top     splice-config with each changed top-level form re-printed whole
+            at its column; everything else is copied.
+    full    print-config: every item re-printed, the previous write-config.
+            It is the reference and is not checked.
+
+  Unchanged items, the text between them and the text after the last one
+  are copied byte for byte at both splice levels.  Top-level items added by
+  an edit (ensure-module on a config with no use-modules) are printed where
+  the whole-file re-print would have put them.  Items removed or reordered
+  at top level, or a top-level comment that changed, fail the splice levels.
+  If nothing changed at all the original text is written back unchanged
+  (level `unchanged').
+
+- The span scanner (scan-datum, scan-sequence, scan-hash, skip-atmosphere)
+  exists because read-with-comments gives no positions below the top level,
+  and plain `read' with source properties cannot read #~ without (guix
+  gexp), which vendored mode does not load.  It is core Guile and knows:
+  strings with escapes; #\ characters including #\( #\) #\; and named ones;
+  ; comments (nodes, newline excluded); nested #| |# and #; DATUM
+  (skipped, as the reader skips them); ' ` , ,@ #~ #$ #$@ #+ #+@ #' #` #,
+  #,@ (prefix nodes); vectors and #vu8( ... ) (never descended into);
+  [ ... ] lists; #{ ... }# symbols.  Anything else it cannot place is a
+  splice-failure.  pair-with-nodes checks the scanner's children against
+  the items read (count, kind, and each comment's exact text) before any
+  edit is made from them.
+
+- GUIX_PLATFORM_HELPER_SPLICE_REPORT=FILE appends LEVEL TAB FILE TAB REASON
+  per write, so tests can tell which level wrote the file.  It changes
+  nothing written or printed.  GUIX_PLATFORM_HELPER_SPLICE_TEST_SEAM
+  (nested-span, top-span, full; comma-separated) is a test seam: the first
+  two move that level's first replacement one character, which the
+  read-back check must refuse; `full' goes straight to the full re-print,
+  which is the oracle the splice tests compare against.
+
+- Known limit: a list gaining an element after its last child moves the
+  closing parentheses, and whatever follows them on that line (a margin
+  comment after the form, for example), to the new element's line.  The
+  comment keeps its text and its place after the form; the whole-file
+  re-print moved it the same way.
+
+Tests: lib/tests/test-config-helper-splice.scm.
+
+
 add-packages and add-firmware
 -----------------------------
 
@@ -262,13 +336,18 @@ Tests: lib/tests/test-config-helper-edits.scm.
 Statements of omission
 ----------------------
 
-- Although it is tempting to make write-config preserve the file's ORIGINAL
-  formatting, it does not: pretty-print-with-comments reflows to `guix style'
-  conventions, so an edited config comes back restyled. This is unchanged from
-  the previous behaviour (plain pretty-print reflowed too) and is not what this
-  file was changed to fix. It is bounded by run-config-edit, which writes
-  NOTHING when the transform changed nothing -- so a config is only ever
-  restyled by an edit that was actually asked for, never by a no-op re-run.
+- write-config no longer re-prints the whole file (see "Writing back: only
+  what changed" above).  Only a form it cannot splice and verify is
+  re-printed in `guix style' layout, and only as a last resort is the whole
+  file.  run-config-edit still writes NOTHING when the transform changed
+  nothing.
+
+- Although it is tempting to splice without the read-back check, because
+  the scanner is "obviously" right, the check stays.  It is what turns any
+  scanner gap (a reader extension, `#!...!#' inside a form, a token the
+  scanner does not know) into a fallback instead of a corrupted file on a
+  machine reachable only by SSH.  It costs one extra read of a file of a few
+  hundred lines.
 
 - Although it is tempting to have rewrite-base-services also rewrite the text
   of comments mentioning %base-services, it deliberately does not. Rewriting a

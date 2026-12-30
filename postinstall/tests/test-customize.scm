@@ -421,6 +421,9 @@
 ;; framework-dual/postinstall/customize at 3b34cd9, with postinstall/lib.sh)
 ;; on a copy of postinstall/tests/test-config.scm, before that file was
 ;; deleted.  sha256 52939e9b40abc710c6c4cc21d89df97298d8fce817a8b90ce5f0e584ca8e7e8a
+;; The helper now re-prints only what it changed, so the file-systems form
+;; keeps the fixture's own layout and only the services value is re-printed;
+;; the forms are the same as in the bash result.
 (define bash-networkmanager-result
   ";; Test config.scm file for testing guile-config-helper
 (use-modules (gnu)
@@ -437,7 +440,8 @@
   (file-systems (cons* (file-system
                          (device (file-system-label \"guix-root\"))
                          (mount-point \"/\")
-                         (type \"ext4\")) %base-file-systems))
+                         (type \"ext4\"))
+                       %base-file-systems))
 
   (users (cons (user-account
                  (name \"test\")
@@ -447,9 +451,9 @@
 
   (packages %base-packages)
 
-  (services
-   (append (list (service wpa-supplicant-service-type)
-                 (service network-manager-service-type)) %base-services)))
+  (services (append (list (service wpa-supplicant-service-type)
+                          (service network-manager-service-type))
+                    %base-services)))
 ")
 
 (define (fresh-config)

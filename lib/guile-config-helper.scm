@@ -8,7 +8,9 @@
 
 (use-modules (ice-9 match)
              (ice-9 rdelim)
-             (srfi srfi-1))
+             (ice-9 textual-ports)
+             (srfi srfi-1)
+             (srfi srfi-9))
 
 ;;; --- The reader/printer: (guix read-print) ----------------------------------
 ;;;
@@ -169,6 +171,11 @@
    (current-error-port))
   (exit %probe-exit-code))
 
+;;; Resolved only after the probe: a (guix read-print) that cannot read the
+;;; config is refused above with exit 3 before anything else is asked of it.
+;;; write-config uses it to check comments against the span scanner.
+(define comment->string (module-ref %read-print 'comment->string))
+
 (define (code? item)
   "Is ITEM a real S-expression rather than a comment or blank line?"
   (not (blank? item)))
@@ -179,6 +186,18 @@
    a <comment> record and corrupt the configuration."
   (map (lambda (item) (if (blank? item) item (proc item))) items))
 
+;;; What read-config keeps about each file it reads, for write-config: the
+;;; exact text, the items, and each item's (START . END) character range.
+;;; Defined ahead of read-config because a record constructor is syntax.
+(define-record-type <config-source>
+  (make-config-source text items ranges)
+  config-source?
+  (text   config-source-text)
+  (items  config-source-items)
+  (ranges config-source-ranges))
+
+(define %config-sources (make-hash-table))
+
 ;;; Read all S-expressions from config file, comments included.
 ;;;
 ;;; Deliberately a read-with-comments LOOP and not read-with-comments/sequence,
@@ -187,22 +206,548 @@
 ;;; the printer to keep a comment on its own line, so without them a comment
 ;;; that followed a blank line is re-emitted glued to the end of the preceding
 ;;; form as a margin comment -- measured on oracle-image.scm, 2026-08-08.
+;;;
+;;; The file's exact text and each top-level item's character range are kept
+;;; as well (in %config-sources, keyed by CONFIG-FILE), so that write-config
+;;; can copy what did not change instead of re-printing it.  The items are
+;;; read from a string port over that text; ftell on a string port counts
+;;; UTF-8 bytes, so the offsets are turned into character indices.
 (define (read-config config-file)
-  (call-with-input-file config-file
+  (let ((text (call-with-input-file config-file get-string-all)))
+    (call-with-values (lambda () (read-config-text text))
+      (lambda (items ranges)
+        (hash-set! %config-sources config-file
+                   (make-config-source text items ranges))
+        items))))
+
+(define (read-config-text text)
+  "Read TEXT with read-with-comments to end of file.  Return two values: the
+   items, and for each item its (START . END) character range in TEXT, or #f
+   in place of the ranges when an offset could not be mapped."
+  (let ((byte->index (byte-offset->index-table text)))
+    (call-with-input-string text
+      (lambda (port)
+        (let loop ((items '()) (ranges '()) (start 0))
+          (let ((item (read-with-comments port)))
+            (if (eof-object? item)
+                (values (reverse items)
+                        (and (every (lambda (range) (cdr range)) ranges)
+                             (reverse ranges)))
+                (let ((end (hashv-ref byte->index (ftell port))))
+                  (loop (cons item items)
+                        (cons (cons start end) ranges)
+                        (or end start))))))))))
+
+(define (char-utf8-length char)
+  (let ((code (char->integer char)))
+    (cond ((< code #x80) 1) ((< code #x800) 2) ((< code #x10000) 3) (else 4))))
+
+(define (byte-offset->index-table text)
+  "A table from each character boundary's UTF-8 byte offset in TEXT to its
+   character index."
+  (let ((table (make-hash-table)))
+    (let loop ((index 0) (byte 0))
+      (hashv-set! table byte index)
+      (when (< index (string-length text))
+        (loop (+ index 1)
+              (+ byte (char-utf8-length (string-ref text index))))))
+    table))
+
+;;; --- Writing back: splice the changed forms into the original text ---------
+;;;
+;;; Re-printing every top-level form restyles the whole file: on the August
+;;; oracle-image.scm a one-field set-host-name changed 655 diff lines.  So
+;;; write-config works from the original text and replaces only what changed,
+;;; at the finest level that can be verified:
+;;;
+;;;   nested  inside each changed top-level form, only the smallest subforms
+;;;           that differ are re-printed (or, for a list that only gained
+;;;           elements, only the new elements are inserted);
+;;;   top     each changed top-level form is re-printed whole, and everything
+;;;           between and around the forms is copied;
+;;;   full    every form is re-printed: the previous behaviour.
+;;;
+;;; Each candidate text is read back with read-with-comments and must be
+;;; equal? -- comments and vertical space included -- to the new forms before
+;;; it is used; otherwise the next level is tried.  `full' is the reference
+;;; and needs no check.  No Guix module beyond the reader and printer is
+;;; involved, so this works the same in vendored mode.
+
+(define (splice-failure format-string . args)
+  (throw 'splice-failure (apply format #f format-string args)))
+
+;;; GUIX_PLATFORM_HELPER_SPLICE_TEST_SEAM: a comma-separated list, for tests
+;;; only.  `nested-span' and `top-span' move the start of that level's first
+;;; replacement one character to the right, an inconsistent span the
+;;; read-back check must refuse; `full' skips straight to the full re-print.
+;;; Unset in production, where none of this runs.
+(define (splice-test-seam? name)
+  (let ((value (getenv "GUIX_PLATFORM_HELPER_SPLICE_TEST_SEAM")))
+    (and value (member name (string-split value #\,)) #t)))
+
+;;; GUIX_PLATFORM_HELPER_SPLICE_REPORT=FILE: append one line per write,
+;;; LEVEL TAB CONFIG-FILE TAB REASON, where LEVEL is nested, top, full or
+;;; unchanged and REASON says why the finer levels were not used ("-" when
+;;; nothing fell back).  It never changes what is written or printed.
+(define (splice-report! level config-file reason)
+  (let ((file (getenv "GUIX_PLATFORM_HELPER_SPLICE_REPORT")))
+    (when (and file (not (string-null? file)))
+      (catch #t
+        (lambda ()
+          (let ((port (open-file file "a")))
+            (format port "~a\t~a\t~a\n" level config-file
+                    (if reason
+                        (string-map (lambda (c) (if (char=? c #\newline) #\space c))
+                                    reason)
+                        "-"))
+            (close-port port)))
+        (lambda _ #f)))))
+
+(define (print-form form column)
+  "FORM pretty-printed as it would be if it started at COLUMN."
+  (call-with-output-string
+    (lambda (port) (pretty-print-with-comments port form #:indent column))))
+
+(define (print-config exprs)
+  "Every item of EXPRS re-printed: the full level."
+  (call-with-output-string
     (lambda (port)
-      (let loop ((exprs '()))
-        (let ((expr (read-with-comments port)))
-          (if (eof-object? expr)
-              (reverse exprs)
-              (loop (cons expr exprs))))))))
+      (for-each (lambda (expr) (pretty-print-with-comments port expr)) exprs))))
+
+(define (read-back text)
+  "TEXT read with read-with-comments to end of file, or #f when it does not
+   read."
+  (catch #t
+    (lambda () (call-with-values (lambda () (read-config-text text))
+                 (lambda (items ranges) items)))
+    (lambda _ #f)))
 
 ;;; Write all S-expressions back to file, comments and #~ syntax included.
 (define (write-config exprs config-file)
-  (call-with-output-file config-file
-    (lambda (port)
-      (for-each (lambda (expr)
-                  (pretty-print-with-comments port expr))
-                exprs))))
+  (call-with-values
+      (lambda () (config-text-for exprs (hash-ref %config-sources config-file)))
+    (lambda (text level reason)
+      (splice-report! level config-file reason)
+      (call-with-output-file config-file
+        (lambda (port) (display text port))))))
+
+(define (config-text-for exprs source)
+  "The text to write for EXPRS, given SOURCE (what read-config kept, or #f).
+   Three values: the text, the level used, and why finer levels were not."
+  (cond
+   ((not (and source (config-source-ranges source)))
+    (values (print-config exprs) 'full "no original text to splice into"))
+   ((equal? exprs (config-source-items source))
+    ;; Nothing changed: the original bytes, not a re-print of them.
+    (values (config-source-text source) 'unchanged #f))
+   ((splice-test-seam? "full")
+    (values (print-config exprs) 'full "test seam"))
+   (else
+    (let try ((levels '(nested top)) (reasons '()))
+      (if (null? levels)
+          (values (print-config exprs) 'full
+                  (string-join (reverse reasons) "; "))
+          (let* ((level (car levels))
+                 (outcome
+                  (catch #t
+                    (lambda () (splice-config source exprs level))
+                    (lambda (key . args)
+                      (if (eq? key 'splice-failure)
+                          (cons 'failed (car args))
+                          (cons 'failed (format #f "~a ~s" key args)))))))
+            (cond
+             ((and (pair? outcome) (eq? (car outcome) 'failed))
+              (try (cdr levels)
+                   (cons (format #f "~a: ~a" level (cdr outcome)) reasons)))
+             ((equal? (read-back outcome) exprs)
+              (values outcome level
+                      (and (pair? reasons)
+                           (string-join (reverse reasons) "; "))))
+             (else
+              (try (cdr levels)
+                   (cons (format #f "~a: the spliced text does not read back to the new forms"
+                                 level)
+                         reasons))))))))))
+
+;;; --- Top level --------------------------------------------------------------
+
+(define (align-items old new)
+  "Pair NEW's items with OLD's.  Same length: (OLD-INDEX . NEW-ITEM) for each
+   position.  Otherwise OLD must be a subsequence of NEW, and an added item is
+   (#f . NEW-ITEM).  Anything else is a splice-failure."
+  (if (= (length old) (length new))
+      (map cons (iota (length old)) new)
+      (let loop ((old old) (index 0) (new new) (pairs '()))
+        (cond
+         ((null? new)
+          (if (null? old)
+              (reverse pairs)
+              (splice-failure "top-level forms were removed or reordered")))
+         ((and (pair? old) (equal? (car old) (car new)))
+          (loop (cdr old) (+ index 1) (cdr new) (cons (cons index (car new)) pairs)))
+         (else
+          (loop old index (cdr new) (cons (cons #f (car new)) pairs)))))))
+
+(define (splice-config source exprs level)
+  "SOURCE's text with the items of EXPRS that differ from SOURCE's items
+   replaced at LEVEL (nested or top).  Unchanged items, and everything between
+   them, are copied."
+  (let* ((text   (config-source-text source))
+         (old    (list->vector (config-source-items source)))
+         (ranges (list->vector (config-source-ranges source)))
+         (seam?  (splice-test-seam? (if (eq? level 'nested) "nested-span" "top-span")))
+         (seam-used? #f)
+         (pieces
+          (map (lambda (pair)
+                 (match pair
+                   ((#f . item) (print-form item 0))
+                   ((index . item)
+                    (let* ((range (vector-ref ranges index))
+                           (start (car range))
+                           (end   (cdr range))
+                           (was   (vector-ref old index)))
+                      (cond
+                       ((equal? was item) (substring text start end))
+                       ((or (blank? was) (blank? item))
+                        (splice-failure "a top-level comment or blank line changed"))
+                       (else
+                        (let* ((form-start (skip-atmosphere text start end))
+                               (node       (scan-datum text form-start end))
+                               (form-end   (node-end node)))
+                          (unless (= (skip-atmosphere text form-end end) end)
+                            (splice-failure "text after the form at ~a" form-end))
+                          (let ((start* (if (and seam? (not seam-used?))
+                                            (begin (set! seam-used? #t)
+                                                   (+ form-start 1))
+                                            form-start)))
+                            (string-append
+                             (substring text start form-start)
+                             (if (eq? level 'nested)
+                                 (apply-edits text form-start form-end
+                                              (nested-edits text node was item)
+                                              seam?)
+                                 (string-append
+                                  (substring text form-start start*)
+                                  (print-form item (column-at text form-start))))
+                             (substring text form-end end))))))))))
+               (align-items (vector->list old) exprs)))
+         (last-end (if (zero? (vector-length ranges))
+                       0
+                       (cdr (vector-ref ranges (- (vector-length ranges) 1))))))
+    (string-append (string-concatenate pieces)
+                   (substring text last-end))))
+
+(define (column-at text position)
+  "The column of POSITION in TEXT: characters since the previous newline."
+  (let ((newline (string-rindex text #\newline 0 position)))
+    (if newline (- position newline 1) position)))
+
+;;; --- The span scanner ---------------------------------------------------------
+;;;
+;;; Finds where each subform of a top-level form starts and ends in the
+;;; original text, which read-with-comments does not say.  Core Guile only.
+;;; Nodes:
+;;;
+;;;   (list START END CHILDREN)    ( ... ) or [ ... ]; CHILDREN are the code
+;;;                                and comment nodes inside, in order
+;;;   (vector START END)           #( ... ), #vu8( ... ): never descended into
+;;;   (prefix START END SYMBOL INNER)  ' ` , ,@ #~ #$ #$@ #+ #+@ #' #` #, #,@
+;;;   (atom START END)             strings, characters, symbols, numbers, #t
+;;;   (comment START END)          ; to the end of the line, newline excluded
+;;;
+;;; Whitespace, #| ... |# (nested) and #; DATUM are skipped, as the reader
+;;; skips them.  Anything it cannot place is a splice-failure, never a guess:
+;;; the read-back check would refuse a wrong span anyway, but failing early
+;;; says why.
+
+(define (node-start node) (cadr node))
+(define (node-end node) (caddr node))
+(define (node-kind node) (car node))
+
+(define (looking-at? text position limit prefix)
+  (let ((end (+ position (string-length prefix))))
+    (and (<= end limit) (string=? (substring text position end) prefix))))
+
+(define (scanner-delimiter? char)
+  (or (char-whitespace? char)
+      (memv char '(#\( #\) #\[ #\] #\" #\;))))
+
+(define (token-end text position limit)
+  (let loop ((position position))
+    (if (and (< position limit)
+             (not (scanner-delimiter? (string-ref text position))))
+        (loop (+ position 1))
+        position)))
+
+(define (block-comment-end text position limit)
+  "The index after the |# that closes a #| whose body starts at POSITION."
+  (let loop ((position position) (depth 1))
+    (cond ((>= position limit) (splice-failure "unterminated #| comment"))
+          ((looking-at? text position limit "|#")
+           (if (= depth 1) (+ position 2) (loop (+ position 2) (- depth 1))))
+          ((looking-at? text position limit "#|") (loop (+ position 2) (+ depth 1)))
+          (else (loop (+ position 1) depth)))))
+
+(define (skip-atmosphere text position limit)
+  "The first index at or after POSITION that is not whitespace, a #| |#
+   comment or a #; datum comment.  ; comments are not skipped: they are
+   nodes."
+  (let loop ((position position))
+    (cond ((>= position limit) limit)
+          ((char-whitespace? (string-ref text position)) (loop (+ position 1)))
+          ((looking-at? text position limit "#|")
+           (loop (block-comment-end text (+ position 2) limit)))
+          ((looking-at? text position limit "#;")
+           (loop (node-end (scan-datum text (skip-atmosphere text (+ position 2) limit)
+                                       limit))))
+          (else position))))
+
+(define (string-end text position limit)
+  "The index after the \" closing a string whose body starts at POSITION."
+  (let loop ((position position))
+    (cond ((>= position limit) (splice-failure "unterminated string"))
+          ((char=? (string-ref text position) #\\) (loop (+ position 2)))
+          ((char=? (string-ref text position) #\") (+ position 1))
+          (else (loop (+ position 1))))))
+
+(define (scan-prefix text start width symbol limit)
+  (let ((inner (scan-datum text (skip-atmosphere text (+ start width) limit) limit)))
+    (list 'prefix start (node-end inner) symbol inner)))
+
+(define (scan-sequence text start body limit kind)
+  "Scan the elements of a list or vector whose first element may start at
+   BODY, up to its closing delimiter."
+  (let ((closer (if (char=? (string-ref text (- body 1)) #\[) #\] #\))))
+    (let loop ((position body) (children '()))
+      (let ((position (skip-atmosphere text position limit)))
+        (when (>= position limit) (splice-failure "unterminated list at ~a" start))
+        (let ((char (string-ref text position)))
+          (cond
+           ((char=? char closer)
+            (if (eq? kind 'vector)
+                (list 'vector start (+ position 1))
+                (list 'list start (+ position 1) (reverse children))))
+           ((memv char '(#\) #\]))
+            (splice-failure "mismatched ~a at ~a" char position))
+           ((char=? char #\;)
+            (let ((end (or (string-index text #\newline position limit) limit)))
+              (loop end (cons (list 'comment position end) children))))
+           (else
+            (let ((child (scan-datum text position limit)))
+              (loop (node-end child) (cons child children))))))))))
+
+(define (scan-hash text start limit)
+  (define (next offset) (and (< (+ start offset) limit)
+                             (string-ref text (+ start offset))))
+  (match (next 1)
+    (#\\
+     (unless (next 2) (splice-failure "unterminated character at ~a" start))
+     (list 'atom start (token-end text (+ start 3) limit)))
+    (#\~ (scan-prefix text start 2 'gexp limit))
+    (#\$ (if (eqv? (next 2) #\@)
+             (scan-prefix text start 3 'ungexp-splicing limit)
+             (scan-prefix text start 2 'ungexp limit)))
+    (#\+ (if (eqv? (next 2) #\@)
+             (scan-prefix text start 3 'ungexp-native-splicing limit)
+             (scan-prefix text start 2 'ungexp-native limit)))
+    (#\' (scan-prefix text start 2 'syntax limit))
+    (#\` (scan-prefix text start 2 'quasisyntax limit))
+    (#\, (if (eqv? (next 2) #\@)
+             (scan-prefix text start 3 'unsyntax-splicing limit)
+             (scan-prefix text start 2 'unsyntax limit)))
+    (#\( (scan-sequence text start (+ start 2) limit 'vector))
+    (#\{ (let ((close (string-contains text "}#" (+ start 2) limit)))
+           (unless close (splice-failure "unterminated #{ symbol at ~a" start))
+           (list 'atom start (+ close 2))))
+    (_
+     (let ((end (token-end text (+ start 1) limit)))
+       (if (and (< end limit) (> end (+ start 1))
+                (char=? (string-ref text end) #\())
+           (scan-sequence text start (+ end 1) limit 'vector)
+           (list 'atom start end))))))
+
+(define (scan-datum text start limit)
+  "The node for the datum that starts at START."
+  (when (>= start limit) (splice-failure "a form was expected at ~a" start))
+  (match (string-ref text start)
+    ((or #\( #\[) (scan-sequence text start (+ start 1) limit 'list))
+    ((and char (or #\) #\])) (splice-failure "unexpected ~a at ~a" char start))
+    (#\" (list 'atom start (string-end text (+ start 1) limit)))
+    (#\' (scan-prefix text start 1 'quote limit))
+    (#\` (scan-prefix text start 1 'quasiquote limit))
+    (#\, (if (looking-at? text (+ start 1) limit "@")
+             (scan-prefix text start 2 'unquote-splicing limit)
+             (scan-prefix text start 1 'unquote limit)))
+    (#\# (scan-hash text start limit))
+    (#\; (splice-failure "a comment where a form was expected at ~a" start))
+    (_ (list 'atom start (token-end text start limit)))))
+
+;;; --- Nested level -----------------------------------------------------------
+
+(define (spacing? item)
+  "Vertical space or a page break: an item the scanner has no node for."
+  (and (blank? item) (not (comment? item))))
+
+(define (pair-with-nodes text elements children)
+  "ELEMENTS (a form's items) with the scanner node of each, #f for spacing.
+   A count or kind that does not match is a splice-failure."
+  (let loop ((elements elements) (children children) (pairs '()))
+    (cond
+     ((null? elements)
+      (unless (null? children)
+        (splice-failure "the scanner found more elements than were read"))
+      (reverse pairs))
+     ((spacing? (car elements))
+      (loop (cdr elements) children (cons (cons (car elements) #f) pairs)))
+     ((null? children)
+      (splice-failure "the scanner found fewer elements than were read"))
+     (else
+      (let ((element (car elements)) (node (car children)))
+        (cond
+         ((comment? element)
+          (unless (and (eq? (node-kind node) 'comment)
+                       (string=? (string-trim-right (comment->string element) #\newline)
+                                 (substring text (node-start node) (node-end node))))
+            (splice-failure "a comment is not where the scanner found it"))
+          (loop (cdr elements) (cdr children) (cons (cons element node) pairs)))
+         ((eq? (node-kind node) 'comment)
+          (splice-failure "the scanner found a comment where a form was read"))
+         (else
+          (loop (cdr elements) (cdr children) (cons (cons element node) pairs)))))))))
+
+(define (descendable? old new)
+  (and (pair? old) (pair? new)
+       (proper-list? old) (proper-list? new)
+       (not (blank? (car old)))
+       (equal? (car old) (car new))))
+
+(define (reprint-edit text node new)
+  (list (list (node-start node) (node-end node)
+              (print-form new (column-at text (node-start node))))))
+
+(define (nested-edits text node old new)
+  "Edits (START END REPLACEMENT) that turn NODE's text, which reads as OLD,
+   into text that reads as NEW, touching as little as possible."
+  (cond
+   ((equal? old new) '())
+   ((and (eq? (node-kind node) 'list) (descendable? old new))
+    (let ((pairs (pair-with-nodes text old (cadddr node))))
+      (cond
+       ((= (length old) (length new))
+        (if (any (lambda (pair n)
+                   (and (not (equal? (car pair) n))
+                        (or (not (cdr pair)) (blank? (car pair)) (blank? n))))
+                 pairs new)
+            (reprint-edit text node new)
+            (append-map (lambda (pair n) (nested-edits text (cdr pair) (car pair) n))
+                        pairs new)))
+       ((insertion-runs old new)
+        => (lambda (runs) (or (insertion-edits text node pairs runs)
+                              (reprint-edit text node new))))
+       (else (reprint-edit text node new)))))
+   ((and (eq? (node-kind node) 'prefix)
+         (pair? old) (pair? new)
+         (eq? (car old) (list-ref node 3)) (eq? (car new) (list-ref node 3))
+         (= 2 (length old)) (= 2 (length new)))
+    (nested-edits text (list-ref node 4) (cadr old) (cadr new)))
+   (else (reprint-edit text node new))))
+
+(define (insertion-runs old new)
+  "When OLD is NEW with code elements inserted (never before the head),
+   a list of (INDEX . ELEMENTS): ELEMENTS go after OLD's element INDEX.
+   Otherwise #f."
+  (let loop ((old (cdr old)) (index 0) (new (cdr new)) (runs '()) (run '()))
+    (define (flush) (if (null? run) runs (cons (cons index (reverse run)) runs)))
+    (cond
+     ((null? new) (and (null? old) (reverse (flush))))
+     ((and (pair? old) (equal? (car old) (car new)))
+      (loop (cdr old) (+ index 1) (cdr new) (flush) '()))
+     ((blank? (car new)) #f)
+     (else (loop old index (cdr new) runs (cons (car new) run))))))
+
+(define (line-start? text position)
+  "Is POSITION the first non-blank character of its line?"
+  (let loop ((i (- position 1)))
+    (cond ((< i 0) #t)
+          ((char=? (string-ref text i) #\newline) #t)
+          ((char-whitespace? (string-ref text i)) (loop (- i 1)))
+          (else #f))))
+
+(define (insertion-edits text node pairs runs)
+  "Edits inserting each run's elements on lines of their own after the
+   element they follow, at the column of their neighbour.  #f when there is
+   no neighbour to align with."
+  (let ((nodes (list->vector (map cdr pairs))))
+    (define (next-index index)
+      ;; The first element after INDEX that has a node (spacing has none).
+      (let loop ((i (+ index 1)))
+        (cond ((>= i (vector-length nodes)) #f)
+              ((vector-ref nodes i) i)
+              (else (loop (+ i 1))))))
+    (define (node-at index) (and index (vector-ref nodes index)))
+    (let loop ((runs runs) (edits '()))
+      (match runs
+        (() (reverse edits))
+        (((index . elements) . rest)
+         (let* ((before   (node-at index))
+                (follower (node-at (next-index index)))
+                ;; A margin comment after BEFORE stays on BEFORE's line: the
+                ;; new elements go after it.
+                (margin?  (and before follower
+                               (not (eq? (node-kind before) 'comment))
+                               (eq? (node-kind follower) 'comment)
+                               (not (string-index text #\newline
+                                                  (node-end before)
+                                                  (node-start follower)))))
+                (anchor   (if margin? follower before))
+                (after    (node-at (next-index (if margin? (next-index index) index))))
+                ;; The element to align under: BEFORE, or, when BEFORE is a
+                ;; margin comment, the code element whose line it ends.
+                (aligned  (and before
+                               (if (and (eq? (node-kind before) 'comment)
+                                        (not (line-start? text (node-start before))))
+                                   (let back ((i (- index 1)))
+                                     (cond ((< i 1) #f)
+                                           ((and (node-at i)
+                                                 (not (eq? (node-kind (node-at i)) 'comment)))
+                                            (node-at i))
+                                           (else (back (- i 1)))))
+                                   before)))
+                (column   (cond ((not before) #f)
+                                ((and after (line-start? text (node-start after)))
+                                 (column-at text (node-start after)))
+                                ((and (> index 0) aligned)
+                                 (column-at text (node-start aligned)))
+                                (after (column-at text (node-start after)))
+                                (else #f))))
+           (and column
+                (loop rest
+                      (cons (list (node-end anchor) (node-end anchor)
+                                  (string-concatenate
+                                   (map (lambda (element)
+                                          (string-append "\n" (make-string column #\space)
+                                                         (print-form element column)))
+                                        elements)))
+                            edits)))))))))
+
+(define (apply-edits text start end edits seam?)
+  "TEXT from START to END with EDITS applied.  Overlapping edits are a
+   splice-failure.  SEAM? (tests only) moves the first edit's start one
+   character right."
+  (let* ((sorted (sort edits (lambda (a b) (< (car a) (car b)))))
+         (sorted (if (and seam? (pair? sorted))
+                     (match sorted
+                       (((s e r) . rest) (cons (list (+ s 1) (max e (+ s 1)) r) rest)))
+                     sorted)))
+    (let loop ((position start) (edits sorted) (pieces '()))
+      (match edits
+        (()
+         (string-concatenate (reverse (cons (substring text position end) pieces))))
+        (((edit-start edit-end replacement) . rest)
+         (when (or (< edit-start position) (> edit-end end))
+           (splice-failure "overlapping replacements at ~a" edit-start))
+         (loop edit-end rest
+               (cons* replacement (substring text position edit-start) pieces)))))))
 
 ;;; Check if a module is in use-modules
 (define (has-module? use-modules-expr module)

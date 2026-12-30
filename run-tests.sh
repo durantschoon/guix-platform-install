@@ -144,6 +144,18 @@ if command -v guile &> /dev/null; then
     fi
     echo
 
+    # Writing back only what changed: every edit command on every fixture is
+    # compared with the whole-file re-print. Offline: private temporary files.
+    echo -e "${YELLOW}Testing Config Helper Splice (re-print only what changed)...${NC}"
+    echo "----------------------------------------"
+    if guile --no-auto-compile -s lib/tests/test-config-helper-splice.scm; then
+        echo -e "${GREEN}[OK] Config helper splice tests passed${NC}"
+    else
+        echo -e "${RED}[FAIL] Config helper splice tests failed${NC}"
+        exit 1
+    fi
+    echo
+
     # Guile customize menus (postinstall/lib.scm + the platform customize.scm
     # menus). Offline: string ports instead of /dev/tty, stubbed reconfigure,
     # config edits on copies of postinstall/tests/test-config.scm. Placed

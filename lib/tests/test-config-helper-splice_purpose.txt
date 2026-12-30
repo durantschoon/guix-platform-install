@@ -1,0 +1,93 @@
+lib/tests/test-config-helper-splice.scm -- purpose and justification
+====================================================================
+
+What this file is for
+---------------------
+
+It tests that lib/guile-config-helper.scm writes back only what an edit
+changed (see "Writing back: only what changed" in
+lib/guile-config-helper_purpose.txt).  It runs the helper as a child process
+on configs written to a private mkdtemp directory, and loads the helper's
+definitions (skipping its final (main (command-line))) to reach the span
+scanner and config-text-for directly.  Offline; nothing runs as root.
+
+Registered in run-tests.sh after test-config-helper-edits.scm, before the
+GIPS suites, so a GIPS failure (which stops the runner) cannot skip it.
+
+
+How it knows what happened
+--------------------------
+
+- The level that wrote each file (nested, top, full, unchanged) comes from
+  GUIX_PLATFORM_HELPER_SPLICE_REPORT, one line per write.
+- The oracle is the same helper with GUIX_PLATFORM_HELPER_SPLICE_TEST_SEAM=full,
+  the previous whole-file re-print.  The suite compares that, byte for byte,
+  with `git show 53da4b7:lib/guile-config-helper.scm' run on the August
+  config, so the oracle is known to be the old behaviour and not a second
+  copy of the new one.
+- "Reads back equal" means read-with-comments to end of file, comments and
+  vertical space included, compared with equal?.
+
+
+What it checks
+--------------
+
+1. set-host-name and set-timezone on the August Oracle config
+   (git show 1d87e87:oracle/image/oracle-image.scm): exactly one changed
+   line, the field's, at level nested.
+2. Every editing subcommand in the usage (add-service, add-gips-service,
+   switch-to-desktop, set-host-name, set-timezone, set-login-shell,
+   add-packages, add-firmware) on every fixture: the same exit status as
+   the oracle; the file reads back equal to the oracle's; every top-level
+   item equal before and after keeps its exact text.  The table printed at
+   the end gives level and diff lines (oracle -> spliced) per case.
+3. Insertion: add-service and add-packages on a fixture with multi-line
+   lists keep every old line's text and add the new element on its own
+   line at its neighbour's column; a margin comment on the neighbour's line
+   stays there.
+4. The scanner, against what reading the same text gives, for each tricky
+   token, for one form holding all of them, and for every top-level code
+   form of every fixture; an unterminated list is refused; ranges shifted
+   by one character fall back to top or full and still read back as the
+   new forms.
+5. The seam: nested-span gives level top, nested-span,top-span gives full,
+   both datum-equal (full byte-equal) to the oracle; a no-op writes the
+   same bytes (level unchanged); the report variable changes nothing.
+6. Idempotence: for every case of 2 that wrote, a second run leaves the
+   file byte-identical.
+7. Vendored mode: 1 again with GUIX_PLATFORM_VENDORED_GUIX=lib/vendor.
+8. Negative controls built in the work directory from the helper's text:
+   no read-back check plus an off-by-one span (caught by 2's "reads back
+   equal"); the same span error with the check in place (falls back, every
+   check passes); an always-full writer (caught by 1's one-line diff and by
+   2's locality check).  If a replacement string is no longer found in the
+   helper, building the control fails, so a stale control cannot pass.
+
+
+The fixtures
+------------
+
+- august: from git, as the other helper suites do.
+- framework, cloudzy, framework-dual: the text each installer's
+  generateMinimalConfig produced at 53da4b7, embedded, because the
+  generator is Go and this suite should not need a Go build.  Host
+  PLATFORM-host, user "user", keyboard us:ctrl:swapcaps; framework-dual has
+  the /data partition and its channel and Pop!_OS blocks.
+- raspberry-pi: the README's "Configuration Example" (the platform has no
+  installer), embedded.
+- gexp: written for this suite: #~, #$, #$@, #+, #+@, characters, a string
+  holding ) and ;, block and datum comments and margin comments inside a
+  G-expression.
+- customize: postinstall/tests/test-config.scm, read at run time; it is the
+  file test-customize.scm edits for all four platform menus.
+
+
+Statements of omission
+----------------------
+
+- The embedded installer outputs are not regenerated at run time.  If a
+  generator changes, these copies still test the helper on a realistic
+  config; they do not claim to match the current installer.
+- known-good/framework-dual-geeeks/configuration.scm is not a fixture: it
+  carries a person's name, and framework-dual's generated config covers the
+  same shapes.
