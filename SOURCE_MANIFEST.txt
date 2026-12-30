@@ -58,7 +58,7 @@ a3b676f885dff79b33cdd54361847c36e6abc25c54b70926d248df52ba404dec  lib/clean-inst
 
 ## Guile Library Scripts
 
-ace5c62ac63d4b908fc247d998161481fe9690320ea50fba49ca147ec00bc6f0  lib/guile-config-helper.scm
+e3150932eb7782e197cdc44d450e53fdac89c7061c6ae3b00d073af4b323ebf5  lib/guile-config-helper.scm
 0c76234f786c3b12a0cb43d8ae6d483228ff241c872feada09922beb61718d57  lib/guix-channels.scm
 b534d22ee8b2daea26f7bb1c2b1a50401644e973db53d1f19ac1333722a45782  lib/vendor/guix/profiling.scm
 d3db6947c0418df39d4ca6b9386751d2f21d1b98861d9dcea9f79f7675987161  lib/vendor/guix/memoization.scm
